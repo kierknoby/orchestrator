@@ -1,0 +1,114 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__.'/../Engine/OrchestrationEngine.php';
+
+use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
+use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
+
+function contractCheck(bool $condition,string $message):void
+{
+    global $checks;
+    if (!$condition) { throw new RuntimeException('FAIL: '.$message); }
+    ++$checks;
+    echo "PASS: $message\n";
+}
+function signCapture(array $capture):array
+{
+    foreach ($capture['sections'] as $name=>$rows) {
+        usort($rows,static function($left,$right){return strcmp(ConfigurationCapture::encode($left),ConfigurationCapture::encode($right));});
+        $capture['sections'][$name]=$rows;
+        $capture['hashes'][$name]=hash('sha256',ConfigurationCapture::encode($rows));
+    }
+    return $capture;
+}
+function requestWorkbench(string $requestPath):string
+{
+    $descriptors=[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']];
+    $process=proc_open([PHP_BINARY,__FILE__,'--worker',$requestPath],$descriptors,$pipes);
+    if (!is_resource($process)) { throw new RuntimeException('Unable to start isolated workbench request.'); }
+    fclose($pipes[0]);
+    $output=stream_get_contents($pipes[1]); fclose($pipes[1]);
+    $error=stream_get_contents($pipes[2]); fclose($pipes[2]);
+    $status=proc_close($process);
+    if ($status!==0) { throw new RuntimeException('Workbench request failed: '.trim((string)$error)); }
+    return (string)$output;
+}
+function runWorkbenchWorker(string $requestPath):void
+{
+    $request=json_decode((string)file_get_contents($requestPath),true,16,JSON_THROW_ON_ERROR);
+    ini_set('session.save_path',$request['session_path']);
+    ini_set('session.use_cookies','0');
+    session_id($request['session_id']);
+    session_start();
+    $_SESSION['orchestrator_csrf']=$request['csrf'];
+    session_write_close();
+    session_start();
+
+    define('FREEPBX_IS_AUTH',true);
+    $engine=new OrchestrationEngine();
+    $_SERVER['REQUEST_METHOD']=$request['method'];
+    $_POST=$request['post'];
+    ob_start();
+    include dirname(__DIR__).'/views/workbench.php';
+    echo ob_get_clean();
+}
+
+if (($argv[1]??'')==='--worker') {
+    runWorkbenchWorker($argv[2]??'');
+    exit(0);
+}
+
+$checks=0;
+$temporaryDirectory=sys_get_temp_dir().'/orchestrator-workbench-contract-'.bin2hex(random_bytes(8));
+if (!mkdir($temporaryDirectory,0700)) { throw new RuntimeException('Unable to create isolated session directory.'); }
+try {
+    $reference=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
+    $target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
+    $extensionReference=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
+    $csrf=str_repeat('c',64);
+    $sessionId='wbcontract'.bin2hex(random_bytes(8));
+    $makeRequest=static function(string $method,array $post)use($temporaryDirectory,$csrf,$sessionId):string {
+        $path=$temporaryDirectory.'/request-'.bin2hex(random_bytes(5)).'.json';
+        $request=['method'=>$method,'post'=>$post,'session_path'=>$temporaryDirectory,'session_id'=>$sessionId,'csrf'=>$csrf];
+        if (file_put_contents($path,json_encode($request,JSON_THROW_ON_ERROR))===false) { throw new RuntimeException('Unable to write isolated request data.'); }
+        try { return requestWorkbench($path); }
+        finally { unlink($path); }
+    };
+    $post=static function(string $action,string $token,string $reference='',string $target='') {
+        return ['orchestrator_token'=>$token,'collector_profile'=>'all','reference'=>$reference,'target'=>$target,
+            'preflightInput'=>'','planInput'=>'','trunk_mapping'=>'','orchestrator_action'=>$action];
+    };
+
+    $html=$makeRequest('GET',[]);
+    contractCheck(strpos($html,'id="orchestrator-workbench"')!==false && strpos($html,'Generate inspection command')!==false,'actual view renders initial workbench');
+    contractCheck(strpos($html,'name="orchestrator_token" value="'.$csrf.'"')!==false,'initial render includes simulated session CSRF token');
+
+    $html=$makeRequest('POST',$post('compare','invalid-token',$reference,$target));
+    contractCheck(strpos($html,'Invalid request token.')!==false && strpos($html,'class="alert alert-danger"')!==false,'invalid CSRF request is rejected by actual view');
+    contractCheck(strpos($html,'id="orchestrator-sections"')===false,'invalid CSRF request does not render comparison results');
+
+    $html=$makeRequest('POST',$post('validate_reference',$csrf,$reference));
+    contractCheck(strpos($html,'no known issues in collected sections')!==false,'valid synthetic capture imports through actual view and engine');
+    contractCheck(strpos($html,'Download validated capture (.json)')!==false,'validated capture export is rendered');
+
+    $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
+    contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false
+        && strpos($html,'<th>Missing</th><th>Unexpected</th>')!==false,'actual view compares synthetic captures through shared engine');
+
+    $html=$makeRequest('POST',$post('reconcile',$csrf,$extensionReference,$target));
+    contractCheck(strpos($html,'Download typed plan')!==false && strpos($html,'candidate operations')!==false,'actual view renders reconciliation plan from synthetic captures');
+    contractCheck(strpos($html,'Corrective execution is disabled.')!==false,'rendered plan preserves no-write safeguard');
+
+    $unsafe=signCapture(json_decode($reference,true,16,JSON_THROW_ON_ERROR));
+    $unsafe['sections']['extensions'][0][1]='<script>alert(1)</script>';
+    $unsafe=signCapture($unsafe);
+    $unsafeJson=ConfigurationCapture::encode($unsafe);
+    $html=$makeRequest('POST',$post('validate_reference',$csrf,$unsafeJson));
+    contractCheck(strpos($html,'<script>alert(1)</script>')===false && strpos($html,'&lt;script&gt;alert(1)&lt;/script&gt;')!==false,'imported content is escaped by actual view');
+
+    echo "$checks workbench integration checks passed; no FreePBX or database required.\n";
+} finally {
+    foreach (glob($temporaryDirectory.'/*')?:[] as $path) { if (is_file($path)) { unlink($path); } }
+    rmdir($temporaryDirectory);
+}
