@@ -13,6 +13,36 @@
             localCaptureCommand.value = localCaptureCommand.dataset.commandPrefix + profile.value;
         });
     }
+    const captureStatus = byId('orchestrator-capture-status');
+    const compareButton = byId('orchestrator-compare');
+    const referenceCapture = byId('orchestrator-reference');
+    const targetCapture = byId('orchestrator-target');
+    let updateCaptureStatus = () => {};
+    if (captureStatus && referenceCapture && targetCapture && compareButton) {
+        updateCaptureStatus = () => {
+            let referenceLoaded = false;
+            let targetLoaded = false;
+            try { const parsed = JSON.parse(referenceCapture.value); referenceLoaded = Boolean(referenceCapture.value.trim()) && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed); } catch (_err) {}
+            try { const parsed = JSON.parse(targetCapture.value); targetLoaded = Boolean(targetCapture.value.trim()) && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed); } catch (_err) {}
+            if (referenceLoaded && targetLoaded) {
+                captureStatus.className = 'alert alert-success orchestrator-capture-status';
+                captureStatus.textContent = 'Both capture fields contain JSON. ';
+                const link = document.createElement('a');
+                link.href = '#orchestrator-compare';
+                link.textContent = 'Continue to Compare';
+                captureStatus.appendChild(link);
+                captureStatus.appendChild(document.createTextNode('; full capture validation runs when submitted.'));
+            } else {
+                captureStatus.className = 'alert alert-info orchestrator-capture-status';
+                captureStatus.textContent = !referenceLoaded && !targetLoaded
+                    ? 'Import a reference capture and load or capture a target configuration to continue to Compare.'
+                    : (!referenceLoaded ? 'Reference capture is missing or malformed. Import a valid capture to continue to Compare.' : 'Target capture is missing or malformed. Load or capture a valid target configuration to continue to Compare.');
+            }
+        };
+        [referenceCapture,targetCapture].forEach(field => field.addEventListener('input',updateCaptureStatus));
+        root.querySelectorAll('input[type=file][data-target]').forEach(input => input.addEventListener('change', () => setTimeout(updateCaptureStatus,0)));
+        updateCaptureStatus();
+    }
     const load = async (file, target) => {
         const generation = (generations.get(target) || 0) + 1;
         generations.set(target, generation);
@@ -26,6 +56,7 @@
             if (generations.get(target) !== generation) return;
             target.value = text;
             status.textContent = 'Configuration capture loaded. Select Validate or Reconcile.';
+            updateCaptureStatus();
         } catch (_err) {
             if (generations.get(target) === generation) status.textContent = 'Invalid JSON. Configuration capture not loaded.';
         }

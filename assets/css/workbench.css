@@ -131,6 +131,34 @@
     margin-top: 7px;
 }
 
+#orchestrator-workbench .orchestrator-capture-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+#orchestrator-workbench .orchestrator-capture-actions .btn {
+    margin: 0;
+}
+
+#orchestrator-workbench .orchestrator-capture-success {
+    margin: 10px 0;
+}
+
+#orchestrator-workbench .orchestrator-reference-import {
+    padding: 14px;
+    border: 1px solid #d6e5f1;
+    border-radius: 4px;
+    background: #f5f9fc;
+}
+
+#orchestrator-workbench .orchestrator-capture-status a {
+    font-weight: 700;
+    text-decoration: underline;
+}
+
 #orchestrator-workbench textarea.form-control {
     overflow-wrap: anywhere;
     font-family: Menlo, Monaco, Consolas, monospace;

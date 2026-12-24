@@ -7,17 +7,22 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const fixture = name => fs.readFileSync(path.join(__dirname,'fixtures',name+'.json'),'utf8');
 const element = (value='') => ({
-    value, textContent:'', dataset:{}, files:[], handlers:{},
-    addEventListener(name, callback) { this.handlers[name] = callback; },
+    value, textContent:'', innerHTML:'', children:[], dataset:{}, files:[], handlers:{},
+    addEventListener(name, callback) {
+        const previous = this.handlers[name];
+        this.handlers[name] = previous ? (...args) => { previous(...args); return callback(...args); } : callback;
+    },
+    appendChild(child) { this.children.push(child); this.textContent += child.textContent || ''; },
     focus() {}, select() { this.selected = true; },
 });
 const ids = Object.fromEntries(['orchestrator-reference','orchestrator-target','orchestrator-reference-file',
     'orchestrator-target-file','orchestrator-command','orchestrator-copy','orchestrator-copy-status',
-    'orchestrator-file-status','orchestrator-download','orchestrator-export','orchestrator-local-capture-command','orchestrator-profile'].map(id=>[id,element()]));
+    'orchestrator-file-status','orchestrator-download','orchestrator-export','orchestrator-local-capture-command','orchestrator-profile','orchestrator-capture-status','orchestrator-compare'].map(id=>[id,element()]));
 const captureAction=element();
 captureAction.value='capture_target';
 const ref = ids['orchestrator-reference'];
 const target = ids['orchestrator-target'];
+ids['orchestrator-capture-status'].className='alert alert-info orchestrator-capture-status';
 const refFile = ids['orchestrator-reference-file'];
 const targetFile = ids['orchestrator-target-file'];
 const localCopy = element();
@@ -36,7 +41,8 @@ ids['orchestrator-workbench'] = {
 const context = { document: {
     getElementById: id=>ids[id],
     querySelector: selector=>selector==='#orchestrator-profile'?ids['orchestrator-profile']:null,
-    createElement: ()=>({click(){downloaded=this.download;}}),
+    createElement: tag=>Object.assign(element(),{tagName:tag,click(){downloaded=this.download;}}),
+    createTextNode: text=>Object.assign(element(),{textContent:text}),
 }, navigator: {clipboard:{writeText: async()=>{throw new Error('no clipboard')}}},
     URL:{createObjectURL:(b)=>(blob=b,'blob:stub'),revokeObjectURL(){}},
     Blob, setTimeout: fn=>fn(),
@@ -51,6 +57,15 @@ const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
     await target.handlers.drop({preventDefault(){},dataTransfer:{files:[file(fixture('target'))]}});
     assert.equal(target.value,fixture('target'));
     console.log('PASS: drop target configuration capture');
+    assert.match(ids['orchestrator-capture-status'].textContent,/Both capture fields contain JSON/);
+    assert.match(ids['orchestrator-capture-status'].textContent,/Continue to Compare/);
+    console.log('PASS: loaded capture status guides toward Compare');
+    target.value='not json';
+    target.handlers.input();
+    assert.match(ids['orchestrator-capture-status'].textContent,/Target capture is missing or malformed/);
+    assert.doesNotMatch(ids['orchestrator-capture-status'].textContent,/Both capture fields/);
+    target.value=fixture('target');
+    target.handlers.input();
     refFile.files=[file('bad')];
     await refFile.handlers.change();
     assert.equal(ref.value,fixture('reference'));

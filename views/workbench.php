@@ -7,10 +7,19 @@ use FreePBX\modules\Orchestrator\Engine\CommandCompiler;
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 $escape=static function(string $value):string { return htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); };
 $reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping='';
-$result=null; $error=''; $export=''; $notice=''; $profile='all';
+$result=null; $error=''; $export=''; $notice=''; $profile='all'; $captureReady=false;
 if (session_status()!==PHP_SESSION_ACTIVE) { http_response_code(403); exit('Authenticated administration session required.'); }
 if (!isset($_SESSION['orchestrator_csrf'])) { $_SESSION['orchestrator_csrf']=bin2hex(random_bytes(32)); }
 $csrf=$_SESSION['orchestrator_csrf'];
+$validateCapture=static function(string $input,string $label) use ($engine):string {
+  if (trim($input)==='') { throw new InvalidArgumentException($label.' capture is missing. Load or paste a valid JSON configuration capture before continuing.'); }
+  try { json_decode($input,false,16,JSON_THROW_ON_ERROR); }
+  catch (JsonException $error) {
+    throw new InvalidArgumentException($label.' capture contains malformed JSON. Check the JSON syntax and try again.');
+  }
+  try { return ConfigurationCapture::encode($engine->import($input)); }
+  catch (Throwable $error) { throw new InvalidArgumentException($label.' capture is invalid: '.$error->getMessage()); }
+};
 if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_action'])) {
     try {
         if (!is_string($_POST['orchestrator_token']??null) || !hash_equals($csrf,$_POST['orchestrator_token'])) { throw new InvalidArgumentException('Invalid request token.'); }
@@ -29,27 +38,42 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
             case 'capture_target':
               $target=$engine->capture($profile);
               $export=$target;
-              $notice='Local read-only capture completed. The target field was updated; the reference capture was preserved.';
+              $notice='';
+              $captureReady=true;
               break;
             case 'validate_reference': $result=$engine->validate($reference); $export=ConfigurationCapture::encode($engine->import($reference)); break;
             case 'validate_target': $result=$engine->validate($target); $export=ConfigurationCapture::encode($engine->import($target)); break;
             case 'export_reference': $export=ConfigurationCapture::encode($engine->exportSubset($reference,$profile)); break;
             case 'export_target': $export=ConfigurationCapture::encode($engine->exportSubset($target,$profile)); break;
             case 'compare':
-            case 'verify': $result=$engine->compare($reference,$target,$mapping); break;
-            case 'reconcile': $result=$engine->plan($reference,$target,$mapping); break;
+            case 'verify':
+              $validatedReference=$validateCapture($reference,'Reference');
+              $validatedTarget=$validateCapture($target,'Target');
+              $result=$engine->compare($validatedReference,$validatedTarget,$mapping);
+              break;
+            case 'reconcile':
+              $validatedReference=$validateCapture($reference,'Reference');
+              $validatedTarget=$validateCapture($target,'Target');
+              $result=$engine->plan($validatedReference,$validatedTarget,$mapping);
+              break;
             case 'verify_preflight': $result=$engine->verifyPreflight($target,$preflightInput); break;
             case 'verify_outcome': $result=$engine->verifyOutcome($planInput,$preflightInput); break;
             default: throw new InvalidArgumentException('Unrecognised action.');
         }
     } catch (Throwable $e) { $error=$e->getMessage(); }
 }
+$referenceLoaded=false; $targetLoaded=false;
+foreach (['reference'=>$reference,'target'=>$target] as $role=>$value) {
+  if (trim($value)==='') { continue; }
+  try { $engine->import($value); ${$role.'Loaded'}=true; }
+  catch (Throwable $ignored) { ${$role.'Loaded'}=false; }
+}
 $manifest=$engine->collectManifest($profile);
 ?>
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.4 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.5 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -90,26 +114,54 @@ $manifest=$engine->collectManifest($profile);
               <div class="panel-heading"><strong><?= ucfirst($role) ?> PBX</strong><span class="orchestrator-capture-hint"><?= $role==='reference'?'Desired / source configuration':'Current / receiving configuration' ?></span></div>
               <div class="panel-body">
                   <?php if ($role==='target'): ?>
-                    <button class="btn btn-primary" type="submit" name="orchestrator_action" value="capture_target">Capture local PBX into target</button>
+                    <div class="orchestrator-capture-actions">
+                      <button class="btn btn-primary" type="submit" name="orchestrator_action" value="capture_target">Capture this PBX</button>
+                      <?php if ($captureReady): ?>
+                        <textarea id="orchestrator-export" hidden readonly><?= $escape($export) ?></textarea>
+                        <button type="button" class="btn btn-default" id="orchestrator-download">Download configuration capture</button>
+                      <?php endif; ?>
+                    </div>
                     <p class="help-block">Runs the bounded read-only collector under the current authenticated web process permissions. No sudo or privilege escalation is used.</p>
+                    <?php if ($captureReady): ?><p class="alert alert-success orchestrator-capture-success" role="status">Capture successful. The target configuration is ready to use.</p><?php endif; ?>
                   <?php endif; ?>
-                <label for="orchestrator-<?= $role ?>"><?= ucfirst($role) ?> capture JSON</label>
-                <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file"><?= $escape($value) ?></textarea>
-                <label for="orchestrator-<?= $role ?>-file">Or choose a JSON capture file</label>
-                <input type="file" accept=".json,application/json" id="orchestrator-<?= $role ?>-file" data-target="orchestrator-<?= $role ?>">
-                <p class="help-block">Maximum 2 MB. Capture contents stay in this form until submitted.</p>
-                <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_<?= $role ?>">Validate <?= $role ?></button>
-                <button class="btn btn-default" type="submit" name="orchestrator_action" value="export_<?= $role ?>">Export selected profile</button>
+                <?php if ($role==='reference'): ?>
+                  <div class="orchestrator-reference-import">
+                    <label for="orchestrator-reference-file">Import reference capture (.json)</label>
+                    <input type="file" accept=".json,application/json" id="orchestrator-reference-file" data-target="orchestrator-reference">
+                    <p class="help-block">Choose or drop the desired/source PBX capture here. Maximum 2 MB.</p>
+                    <details class="orchestrator-advanced"><summary>Manual JSON and advanced reference options</summary>
+                      <label for="orchestrator-reference">Paste or edit reference capture JSON</label>
+                      <textarea id="orchestrator-reference" name="reference" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste reference JSON or drop a capture file"><?= $escape($value) ?></textarea>
+                      <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_reference">Validate reference</button>
+                      <button class="btn btn-default" type="submit" name="orchestrator_action" value="export_reference">Export selected profile</button>
+                    </details>
+                  </div>
+                <?php else: ?>
+                  <label for="orchestrator-target">Target capture JSON</label>
+                  <textarea id="orchestrator-target" name="target" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file"><?= $escape($value) ?></textarea>
+                  <label for="orchestrator-target-file">Or import a target JSON capture</label>
+                  <input type="file" accept=".json,application/json" id="orchestrator-target-file" data-target="orchestrator-target">
+                  <p class="help-block">Maximum 2 MB. Capture contents stay in this form until submitted.</p>
+                  <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_target">Validate target</button>
+                  <button class="btn btn-default" type="submit" name="orchestrator_action" value="export_target">Export selected profile</button>
+                <?php endif; ?>
               </div></div></div>
           <?php endforeach; ?>
           </div>
       <p id="orchestrator-file-status" aria-live="polite"></p>
+      <div id="orchestrator-capture-status" class="alert <?= $referenceLoaded && $targetLoaded?'alert-success':'alert-info' ?> orchestrator-capture-status" role="status">
+        <?php if ($referenceLoaded && $targetLoaded): ?>Both reference and target captures are loaded and valid. Continue to <a href="#stage-compare">Compare</a>.<?php else: ?>
+          <?php if (!$referenceLoaded && !$targetLoaded): ?>Load a reference and target capture to continue to Compare.
+          <?php elseif (!$referenceLoaded): ?>Reference capture is not loaded. Import or paste it to continue to Compare.
+          <?php else: ?>Target capture is not loaded. Import, paste, or capture this PBX to continue to Compare.<?php endif; ?>
+        <?php endif; ?>
+      </div>
         </div>
       </section>
       <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-compare">
         <div class="panel-heading"><span class="orchestrator-step">2</span><h2 id="stage-compare">Compare</h2><p>Review collected sections and differences before planning.</p></div>
         <div class="panel-body"><p>Target-only configuration is preserved by default. Validate both captures in Stage 1 before comparing.</p>
-          <button class="btn btn-primary" type="submit" name="orchestrator_action" value="compare">Compare reference and target</button>
+          <button class="btn btn-primary" id="orchestrator-compare" type="submit" name="orchestrator_action" value="compare">Compare reference and target</button>
           <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify">Verify after approved changes</button>
         </div>
       </section>
@@ -174,7 +226,7 @@ $manifest=$engine->collectManifest($profile);
       <details class="orchestrator-advanced"><summary>Inspect raw evidence and action candidates</summary><pre class="orchestrator-evidence"><?= $escape(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)) ?></pre></details>
       </div></section>
     <?php endif; ?>
-    <?php if ($export!==''): ?>
+    <?php if ($export!=='' && !$captureReady): ?>
       <textarea id="orchestrator-export" hidden readonly><?= $escape($export) ?></textarea>
       <button type="button" class="btn btn-primary" id="orchestrator-download">Download validated capture (.json)</button>
     <?php endif; ?>

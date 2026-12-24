@@ -101,10 +101,12 @@ try {
     contractCheck(strpos($html,'Capture')!==false && strpos($html,'Compare')!==false && strpos($html,'Reconcile')!==false && strpos($html,'Verify')!==false
         && strpos($html,'stage-capture')<strpos($html,'stage-compare') && strpos($html,'stage-compare')<strpos($html,'stage-reconcile') && strpos($html,'stage-reconcile')<strpos($html,'stage-verify'),
         'workbench presents Capture, Compare, Reconcile and Verify in order');
-    contractCheck(strpos($html,'Capture local PBX into target')!==false
+    contractCheck(strpos($html,'Capture this PBX')!==false
         && strpos($html,'current authenticated web process permissions')!==false
+        && strpos($html,'Import reference capture (.json)')!==false
+        && strpos($html,'Manual JSON and advanced reference options')!==false
         && strpos($html,'<details class="orchestrator-advanced"><summary>Technical details: alternative local CLI capture')!==false,
-        'GUI capture is primary and CLI capture is in collapsed technical details');
+        'GUI capture is primary, reference import is obvious, and advanced options are secondary');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -130,6 +132,29 @@ try {
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false
         && strpos($html,'<th>Missing</th><th>Unexpected</th>')!==false,'actual view compares synthetic captures through shared engine');
 
+    foreach ([
+        ['compare','','','Reference capture is missing.'],
+        ['compare',$reference,'','Target capture is missing.'],
+        ['compare','{ malformed',$target,'Reference capture contains malformed JSON.'],
+        ['compare',$reference,'{ malformed','Target capture contains malformed JSON.'],
+        ['reconcile','','','Reference capture is missing.'],
+        ['reconcile',$reference,'','Target capture is missing.'],
+        ['reconcile','{ malformed',$target,'Reference capture contains malformed JSON.'],
+        ['reconcile',$reference,'{ malformed','Target capture contains malformed JSON.'],
+    ] as [$action,$invalidReference,$invalidTarget,$message]) {
+        $html=$makeRequest('POST',$post($action,$csrf,$invalidReference,$invalidTarget));
+        contractCheck(strpos($html,$message)!==false && strpos($html,'Syntax error')===false
+            && strpos($html,'Malformed UTF-8')===false,
+            ucfirst($action).' reports actionable context for '.strtolower(substr($message,0,strpos($message,' capture'))).' capture errors');
+        foreach (['reference'=>$invalidReference,'target'=>$invalidTarget] as $role=>$value) {
+            if ($value==='') { continue; }
+            $marker=$value[0]==='{' && strpos($value,'malformed')!==false?'{ malformed':json_decode($value,true,16,JSON_THROW_ON_ERROR)['source'];
+            $inputPosition=strpos($html,'name="'.$role.'"');
+            $valuePosition=strpos($html,htmlspecialchars($marker,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'));
+            contractCheck($inputPosition!==false && $valuePosition!==false && $valuePosition>$inputPosition,'invalid '.$action.' '.$role.' input is retained');
+        }
+    }
+
     $html=$makeRequest('POST',$post('reconcile',$csrf,$extensionReference,$target));
     contractCheck(strpos($html,'Download typed plan')!==false && strpos($html,'candidate operations')!==false,'actual view renders reconciliation plan from synthetic captures');
     contractCheck(strpos($html,'Corrective execution is disabled.')!==false,'rendered plan preserves no-write safeguard');
@@ -139,16 +164,17 @@ try {
 
     $existingTarget=$target;
     $html=$makeRequest('POST',$post('capture_target',$csrf,$reference,$existingTarget),['capture_json'=>$extensionReference]);
-    contractCheck(strpos($html,'Local read-only capture completed.')!==false
-        && strpos($html,'name="reference" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($reference,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false,
+    contractCheck(strpos($html,'class="alert alert-success orchestrator-capture-success" role="status">Capture successful.')!==false
+        && strpos($html,'name="reference" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste reference JSON or drop a capture file">'.htmlspecialchars($reference,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false,
         'successful local capture preserves imported reference');
     contractCheck(strpos($html,'name="target" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($extensionReference,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false
-        && strpos($html,'Download validated capture (.json)')!==false,'successful local capture populates target and offers download');
+        && strpos($html,'Capture this PBX</button>')<strpos($html,'Download configuration capture</button>'),
+        'successful local capture populates target and places download beside capture action');
 
     $html=$makeRequest('POST',$post('capture_target',$csrf,$reference,$existingTarget),['capture_json'=>$extensionReference,'capture_failure'=>true]);
     contractCheck(strpos($html,'Synthetic local capture failure.')!==false
         && strpos($html,'name="target" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($existingTarget,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false
-        && strpos($html,'Download validated capture (.json)')===false,'capture failure preserves existing target and does not offer a partial download');
+        && strpos($html,'Download configuration capture</button>')===false,'capture failure preserves existing target and does not offer a partial download');
 
     $invalidProfile=$post('capture_target',$csrf,$reference,$existingTarget);
     $invalidProfile['collector_profile']='unregistered';
