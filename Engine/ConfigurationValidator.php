@@ -5,9 +5,9 @@ namespace FreePBX\modules\Orchestrator\Engine;
 
 final class ConfigurationValidator
 {
-    public function validate(array $snapshot): array
+    public function validate(array $capture): array
     {
-        $sections=$snapshot['sections'];
+        $sections=$capture['sections'];
         $issues=[];
         $add=static function(string $section,string $code,array $row,string $severity='review') use (&$issues):void {
             $issues[]=['section'=>$section,'code'=>$code,'severity'=>$severity,'record'=>$row];
@@ -21,7 +21,7 @@ final class ConfigurationValidator
             if (!isset($sections[$name])) { continue; }
             $seen=[];
             foreach ($sections[$name] as $row) {
-                $key=Snapshot::encode(array_map(static function(int $column)use($row){return $row[$column];},$columns));
+                $key=ConfigurationCapture::encode(array_map(static function(int $column)use($row){return $row[$column];},$columns));
                 // A blank inbound DID can be deliberately configured; never treat it as universally invalid.
                 if (($name!=='inbound_routes' && ($row[0]===null || $row[0]==='')) || isset($seen[$key])) {
                     $add($name,'ambiguous_or_missing_identity',$row,'block');
@@ -38,14 +38,14 @@ final class ConfigurationValidator
             $seen=[];
             foreach ($sections[$name] as $row) {
                 if ($row[0]===null || ($name==='trunk_sequences' && $row[2]===null)) { $add($name,'unresolved_reference',$row,'block'); }
-                $key=Snapshot::encode($row);
+                $key=ConfigurationCapture::encode($row);
                 if (isset($seen[$key])) { $add($name,'duplicate_record_review',$row); }
                 $seen[$key]=true;
-                if (isset($indexes['outbound_routes']) && !isset($indexes['outbound_routes'][Snapshot::encode([$row[0]])])) {
+                if (isset($indexes['outbound_routes']) && !isset($indexes['outbound_routes'][ConfigurationCapture::encode([$row[0]])])) {
                     $add($name,'missing_outbound_route',$row,'block');
                 }
                 if ($name==='trunk_sequences' && isset($indexes['trunks'])) {
-                    $trunk=$indexes['trunks'][Snapshot::encode([$row[2]])]??null;
+                    $trunk=$indexes['trunks'][ConfigurationCapture::encode([$row[2]])]??null;
                     if ($trunk===null) { $add($name,'missing_trunk',$row,'block'); }
                     elseif ($trunk[2]===null || !in_array(strtolower((string)$trunk[2]),['off','0','no','false'],true)) { $add($name,'disabled_or_unknown_trunk',$row,'block'); }
                 }
@@ -58,7 +58,7 @@ final class ConfigurationValidator
                 $positions[$row[1]??'']=true;
             }
             foreach ($sections['outbound_routes']??[] as $row) {
-                if (!isset($indexes['route_sequence'][Snapshot::encode([$row[0]])])) { $add('route_sequence','route_missing_sequence',$row,'block'); }
+                if (!isset($indexes['route_sequence'][ConfigurationCapture::encode([$row[0]])])) { $add('route_sequence','route_missing_sequence',$row,'block'); }
             }
         }
         // Device-to-extension associations and technologies are observed facts. A

@@ -31,7 +31,7 @@ def main():
         page.locator('#orchestrator-reference-file').set_input_files(str(FIXTURES/'reference.json'))
         page.wait_for_function("document.getElementById('orchestrator-reference').value.length > 0")
         assert json.loads(page.locator('#orchestrator-reference').input_value()) == json.loads(reference)
-        print('PASS: choose snapshot file')
+        print('PASS: choose configuration capture file')
         page.locator('#orchestrator-target').evaluate('''(el,text)=>{
             const dt = new DataTransfer();
             dt.items.add(new File([text], 'target.json', {type:'application/json'}));
@@ -39,11 +39,11 @@ def main():
         }''', target)
         page.wait_for_function("document.getElementById('orchestrator-target').value.length > 0")
         assert json.loads(page.locator('#orchestrator-target').input_value()) == json.loads(target)
-        print('PASS: drop peer snapshot file')
+        print('PASS: drop peer configuration capture')
         page.locator('#orchestrator-reference-file').set_input_files({'name':'bad.json','mimeType':'application/json','buffer':b'not JSON'})
         page.wait_for_function("document.getElementById('orchestrator-file-status').textContent.includes('Invalid JSON')")
         assert json.loads(page.locator('#orchestrator-reference').input_value()) == json.loads(reference)
-        print('PASS: malformed file does not replace snapshot')
+        print('PASS: malformed file does not replace configuration capture')
         page.locator('#orchestrator-reference-file').set_input_files({'name':'large.json','mimeType':'application/json','buffer':b' '* (2*1024*1024+1)})
         page.wait_for_function("document.getElementById('orchestrator-file-status').textContent.includes('2 MB')")
         print('PASS: oversized file rejected')
@@ -52,7 +52,7 @@ def main():
         downloaded = dl.value
         assert downloaded.suggested_filename.endswith('.json')
         assert json.loads(Path(downloaded.path()).read_text()) == json.loads(reference)
-        print('PASS: export downloads exact snapshot content')
+        print('PASS: export downloads exact configuration capture content')
         browser.close()
 if __name__=='__main__':
     main()

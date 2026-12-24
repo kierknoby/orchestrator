@@ -53,7 +53,7 @@ final class ReconciliationPlanner
                 }
                 if (count($candidates)>=2500) { throw new \RuntimeException('Reconciliation exceeds 2500 actions; narrow the inspection profile.'); }
                 $candidates[]=[
-                    'id'=>hash('sha256',Snapshot::encode([$section,$key,$actual,$desired])),
+                    'id'=>hash('sha256',ConfigurationCapture::encode([$section,$key,$actual,$desired])),
                     'resource'=>$section,'operation'=>$operation,'identity'=>json_decode($key,true),
                     'expected_target'=>$actual,'desired'=>$desired,'state'=>'not_executable','reason'=>$reason,'depends_on'=>[],
                 ];
@@ -65,7 +65,7 @@ final class ReconciliationPlanner
         // Resolve relationships against the proposed plan, never by copying local IDs.
         $lookup=[];
         foreach ($candidates as $candidate) {
-            $lookup[$candidate['resource']][Snapshot::encode($candidate['identity'])]=$candidate['id'];
+            $lookup[$candidate['resource']][ConfigurationCapture::encode($candidate['identity'])]=$candidate['id'];
         }
         foreach ($candidates as &$candidate) {
             $row=$candidate['desired']; $resource=$candidate['resource'];
@@ -81,7 +81,7 @@ final class ReconciliationPlanner
                 $requirements[]=['extensions',[$match[1]]];
             }
             foreach ($requirements as $requirement) {
-                $dependency=$lookup[$requirement[0]][Snapshot::encode($requirement[1])]??null;
+                $dependency=$lookup[$requirement[0]][ConfigurationCapture::encode($requirement[1])]??null;
                 if ($dependency!==null) { $candidate['depends_on'][]=$dependency; }
             }
             $candidate['depends_on']=array_values(array_unique($candidate['depends_on']));
@@ -122,14 +122,14 @@ final class ReconciliationPlanner
             'preflight'=>$guard,'commands'=>[],
             'reason'=>'No corrective adapters are authorised in this development build. Pre-flight only; target changes remain disabled.',
         ]);
-        if (strlen(Snapshot::encode($plan))>CommandCompiler::MAX_BYTES) { throw new \RuntimeException('Plan exceeds 2 MB; narrow the inspection scope.'); }
+        if (strlen(ConfigurationCapture::encode($plan))>CommandCompiler::MAX_BYTES) { throw new \RuntimeException('Plan exceeds 2 MB; narrow the inspection scope.'); }
         return $plan;
     }
 
     private function index(array $rows,array $columns): array {
         $values=[]; $ambiguous=false;
         foreach ($rows as $row) {
-            $key=Snapshot::encode(array_map(static function(int $column)use($row){return $row[$column];},$columns));
+            $key=ConfigurationCapture::encode(array_map(static function(int $column)use($row){return $row[$column];},$columns));
             if (isset($values[$key])) { $ambiguous=true; }
             $values[$key]=$row;
         }

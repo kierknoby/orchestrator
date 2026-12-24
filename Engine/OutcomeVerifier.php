@@ -22,7 +22,7 @@ final class OutcomeVerifier
         $beforeTime=strtotime($plan['target_precondition']['captured_at']);
         $afterTime=strtotime($after['captured_at']); $now=time();
         if ($beforeTime===false || $afterTime===false || $afterTime<=$beforeTime || $afterTime>$now || $now-$afterTime>900) {
-            throw new \InvalidArgumentException('A fresh post-change snapshot is required.');
+            throw new \InvalidArgumentException('A fresh post-change configuration capture is required.');
         }
         $actual=$after['hashes']; unset($actual['pending_reload']);
         $expected=$plan['expected_configuration_hashes'];

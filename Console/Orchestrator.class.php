@@ -15,8 +15,8 @@ class Orchestrator extends Command
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
             ->addArgument('action',InputArgument::REQUIRED,'collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome')
-            ->addArgument('reference',InputArgument::OPTIONAL,'Snapshot file, or - for stdin')
-            ->addArgument('target',InputArgument::OPTIONAL,'Target snapshot file')
+            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture file, or - for stdin')
+            ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing or all','all')
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file');
     }
@@ -28,24 +28,24 @@ class Orchestrator extends Command
             $action=$input->getArgument('action');
             $profile=(string)$input->getOption('profile');
             $mappingPath=$input->getOption('mapping');
-            $mapping=$mappingPath===null?'':$this->readSnapshot($mappingPath);
+            $mapping=$mappingPath===null?'':$this->readCapture($mappingPath);
             if ($action==='collect') {
                 $output->write($engine->collectCommand($profile),false,OutputInterface::OUTPUT_RAW);
                 return 0;
             }
             if ($action==='manifest') { $result=$engine->collectManifest($profile); }
             else {
-                $ref=$this->readSnapshot($input->getArgument('reference'));
+                $ref=$this->readCapture($input->getArgument('reference'));
                 switch ($action) {
                     case 'import': $result=$engine->import($ref); break;
                     case 'export': $result=$engine->exportSubset($ref,$profile); break;
                     case 'validate': $result=$engine->validate($ref); break;
                     case 'compare':
-                    case 'verify': $result=$engine->compare($ref,$this->readSnapshot($input->getArgument('target')),$mapping); break;
+                    case 'verify': $result=$engine->compare($ref,$this->readCapture($input->getArgument('target')),$mapping); break;
                     case 'reconcile':
-                    case 'plan': $result=$engine->plan($ref,$this->readSnapshot($input->getArgument('target')),$mapping); break;
-                    case 'verify-preflight': $result=$engine->verifyPreflight($ref,$this->readSnapshot($input->getArgument('target'))); break;
-                    case 'verify-outcome': $result=$engine->verifyOutcome($ref,$this->readSnapshot($input->getArgument('target'))); break;
+                    case 'plan': $result=$engine->plan($ref,$this->readCapture($input->getArgument('target')),$mapping); break;
+                    case 'verify-preflight': $result=$engine->verifyPreflight($ref,$this->readCapture($input->getArgument('target'))); break;
+                    case 'verify-outcome': $result=$engine->verifyOutcome($ref,$this->readCapture($input->getArgument('target'))); break;
                     default: throw new \InvalidArgumentException('Unknown operation.');
                 }
             }
@@ -56,14 +56,14 @@ class Orchestrator extends Command
             return 1;
         }
     }
-    private function readSnapshot(?string $file): string
+    private function readCapture(?string $file): string
     {
-        if ($file===null || ($file!=='-' && !is_file($file))) { throw new \InvalidArgumentException('A local snapshot file is required.'); }
+        if ($file===null || ($file!=='-' && !is_file($file))) { throw new \InvalidArgumentException('A local configuration capture file is required.'); }
         $handle=fopen($file==='-'?'php://stdin':$file,'rb');
-        if ($handle===false) { throw new \RuntimeException('Cannot open snapshot.'); }
+        if ($handle===false) { throw new \RuntimeException('Cannot open configuration capture.'); }
         try {
             $data=stream_get_contents($handle,2097153);
-            if ($data===false || strlen($data)>2097152) { throw new \InvalidArgumentException('Snapshot is too large.'); }
+            if ($data===false || strlen($data)>2097152) { throw new \InvalidArgumentException('Configuration capture is too large.'); }
             return $data;
         } finally { fclose($handle); }
     }

@@ -4,7 +4,7 @@ if (!defined('FREEPBX_IS_AUTH') || !isset($engine)) {
     exit('No direct access allowed');
 }
 use FreePBX\modules\Orchestrator\Engine\CommandCompiler;
-use FreePBX\modules\Orchestrator\Engine\Snapshot;
+use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 $escape=static function(string $value):string { return htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); };
 $reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping='';
 $result=null; $error=''; $export=''; $profile='all';
@@ -19,17 +19,17 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
         $profile=$chosen;
         foreach (['reference','target','preflightInput','planInput'] as $field) {
             $value=$_POST[$field]??'';
-            if (!is_string($value) || strlen($value)>CommandCompiler::MAX_BYTES) { throw new InvalidArgumentException('Snapshot exceeds 2 MB.'); }
+            if (!is_string($value) || strlen($value)>CommandCompiler::MAX_BYTES) { throw new InvalidArgumentException('Configuration capture exceeds 2 MB.'); }
             ${$field}=$value;
         }
         $mapping=$_POST['trunk_mapping']??'';
         if (!is_string($mapping) || strlen($mapping)>65536) { $mapping=''; throw new InvalidArgumentException('Role mapping exceeds 64 KB.'); }
         switch ($_POST['orchestrator_action']) {
             case 'generate': break;
-            case 'validate_reference': $result=$engine->validate($reference); $export=Snapshot::encode($engine->import($reference)); break;
-            case 'validate_target': $result=$engine->validate($target); $export=Snapshot::encode($engine->import($target)); break;
-            case 'export_reference': $export=Snapshot::encode($engine->exportSubset($reference,$profile)); break;
-            case 'export_target': $export=Snapshot::encode($engine->exportSubset($target,$profile)); break;
+            case 'validate_reference': $result=$engine->validate($reference); $export=ConfigurationCapture::encode($engine->import($reference)); break;
+            case 'validate_target': $result=$engine->validate($target); $export=ConfigurationCapture::encode($engine->import($target)); break;
+            case 'export_reference': $export=ConfigurationCapture::encode($engine->exportSubset($reference,$profile)); break;
+            case 'export_target': $export=ConfigurationCapture::encode($engine->exportSubset($target,$profile)); break;
             case 'compare':
             case 'verify': $result=$engine->compare($reference,$target,$mapping); break;
             case 'reconcile': $result=$engine->plan($reference,$target,$mapping); break;
@@ -65,14 +65,14 @@ $manifest=$engine->collectManifest($profile);
       <p><small>Command SHA-256: <code><?= $escape($manifest['sha256']) ?></code> &middot; <?= (int)$manifest['bytes'] ?> bytes<br>Payload SHA-256: <code><?= $escape($manifest['payload_sha256']) ?></code></small></p>
       <hr>
       <h2>2. Import reference and target</h2>
-      <p>Paste JSON or drop a small snapshot file into either field. Validate before exporting. Target-only configuration is preserved by default.</p>
+      <p>Paste JSON or drop a small configuration capture file into either field. Validate before exporting. Target-only configuration is preserved by default.</p>
       <div class="row">
       <?php foreach (['reference'=>$reference,'target'=>$target] as $role=>$value): ?>
         <div class="col-md-6"><div class="panel panel-default">
           <div class="panel-heading"><strong><?= ucfirst($role) ?> PBX</strong></div><div class="panel-body">
             <label for="orchestrator-<?= $role ?>"><?= ucfirst($role) ?> JSON</label>
-            <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="9" spellcheck="false" placeholder="Paste JSON or drop a snapshot here"><?= $escape($value) ?></textarea>
-            <label for="orchestrator-<?= $role ?>-file">Or choose a JSON snapshot</label>
+            <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="9" spellcheck="false" placeholder="Paste JSON or drop a configuration capture here"><?= $escape($value) ?></textarea>
+            <label for="orchestrator-<?= $role ?>-file">Or choose a JSON configuration capture</label>
             <input type="file" accept=".json,application/json" id="orchestrator-<?= $role ?>-file" data-target="orchestrator-<?= $role ?>">
             <p class="help-block">Maximum 2 MB.</p>
             <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_<?= $role ?>">Validate <?= $role ?></button>
@@ -90,12 +90,12 @@ $manifest=$engine->collectManifest($profile);
       <button class="btn btn-primary" type="submit" name="orchestrator_action" value="reconcile">Prepare reconciliation plan</button>
       <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify">Compare after approved changes</button>
       <h2>4. Verify target pre-flight</h2>
-      <p>Retain the original target snapshot. Run the generated pre-flight command, then paste the returned snapshot below. A changed configuration invalidates the plan.</p>
+      <p>Retain the original target capture. Run the generated pre-flight command, then paste the returned capture below. A changed configuration invalidates the plan.</p>
       <label for="orchestrator-preflight-input">Fresh target JSON</label>
       <textarea class="form-control orchestrator-drop" name="preflightInput" id="orchestrator-preflight-input" rows="4"><?= $escape($preflightInput) ?></textarea>
       <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify_preflight">Verify unchanged target</button>
       <h2>5. Verify desired outcome</h2>
-      <p>After separately reviewed changes, load the saved plan and the fresh target snapshot above. Verify the proposed changes while preserving target-only resources.</p>
+      <p>After separately reviewed changes, load the saved plan and the fresh target capture above. Verify the proposed changes while preserving target-only resources.</p>
       <label for="orchestrator-plan-input">Saved plan JSON</label>
       <textarea id="orchestrator-plan-input" name="planInput" class="form-control orchestrator-drop" rows="4"><?= $escape($planInput) ?></textarea>
       <input type="file" accept=".json,application/json" data-target="orchestrator-plan-input" aria-label="Choose saved plan">
@@ -108,7 +108,7 @@ $manifest=$engine->collectManifest($profile);
       <?php if (isset($result['preflight'])): ?>
         <p>Review candidate operations. Target-only items will not be deleted. Corrective execution is disabled. Run this target-bound read-only pre-flight before considering any independently reviewed change.</p>
         <p><?= count($result['candidates']) ?> candidate operations; <?= count($result['preserve']) ?> target-only items preserved.</p>
-        <textarea id="orchestrator-plan-export" hidden readonly><?= $escape(Snapshot::encode($result)) ?></textarea>
+        <textarea id="orchestrator-plan-export" hidden readonly><?= $escape(ConfigurationCapture::encode($result)) ?></textarea>
         <button class="btn btn-default" type="button" data-download-command="orchestrator-plan-export" data-filename="orchestrator-reconciliation-plan.json">Download typed plan</button>
         <p><small>Plan SHA-256: <code><?= $escape($result['plan_sha256']) ?></code></small></p>
         <textarea class="form-control" id="orchestrator-guarded-command" readonly rows="6"><?= $escape($result['preflight']['command']) ?></textarea>
@@ -129,7 +129,7 @@ $manifest=$engine->collectManifest($profile);
     <?php endif; ?>
     <?php if ($export!==''): ?>
       <textarea id="orchestrator-export" hidden readonly><?= $escape($export) ?></textarea>
-      <button type="button" class="btn btn-primary" id="orchestrator-download">Download validated snapshot (.json)</button>
+      <button type="button" class="btn btn-primary" id="orchestrator-download">Download validated capture (.json)</button>
     <?php endif; ?>
   </div>
 </div>

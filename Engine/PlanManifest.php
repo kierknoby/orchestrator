@@ -10,7 +10,7 @@ final class PlanManifest
         $plan['plan_schema']=1;
         // The complete review artefact is hashed, including the pre-flight script
         // and every expected target hash. This is integrity, not a signed approval.
-        $plan['plan_sha256']=hash('sha256',Snapshot::encode($plan));
+        $plan['plan_sha256']=hash('sha256',ConfigurationCapture::encode($plan));
         return $plan;
     }
 

@@ -10,7 +10,7 @@
         const generation = (generations.get(target) || 0) + 1;
         generations.set(target, generation);
         if (!file || file.size > maxBytes) {
-            status.textContent = 'Select one JSON snapshot no larger than 2 MB.';
+            status.textContent = 'Select one JSON configuration capture no larger than 2 MB.';
             return;
         }
         try {
@@ -18,9 +18,9 @@
             JSON.parse(text); // PHP remains authoritative.
             if (generations.get(target) !== generation) return;
             target.value = text;
-            status.textContent = 'Snapshot loaded. Select Validate or Reconcile.';
+            status.textContent = 'Configuration capture loaded. Select Validate or Reconcile.';
         } catch (_err) {
-            if (generations.get(target) === generation) status.textContent = 'Invalid JSON. Snapshot not loaded.';
+            if (generations.get(target) === generation) status.textContent = 'Invalid JSON. Configuration capture not loaded.';
         }
     };
     root.querySelectorAll('input[type=file][data-target]').forEach(input => {
@@ -32,7 +32,7 @@
         target.addEventListener('drop', event => {
             event.preventDefault();
             if (event.dataTransfer.files.length !== 1) {
-                status.textContent = 'Drop one snapshot file at a time.';
+                status.textContent = 'Drop one configuration capture file at a time.';
                 return;
             }
             return load(event.dataTransfer.files[0], target);
@@ -63,11 +63,11 @@
     const download = byId('orchestrator-download');
     if (download) {
         download.addEventListener('click', () => {
-            const snapshot = byId('orchestrator-export').value;
-            const meta = JSON.parse(snapshot);
+            const capture = byId('orchestrator-export').value;
+            const meta = JSON.parse(capture);
             const source = meta.source.replace(/[^A-Za-z0-9.-]/g, '_');
-            const profile = (meta.profile || 'snapshot').replace(/[^A-Za-z0-9.-]/g, '_');
-            downloadText(snapshot, source + '-' + profile + '-orchestrator.json', 'application/json');
+            const profile = (meta.profile || 'capture').replace(/[^A-Za-z0-9.-]/g, '_');
+            downloadText(capture, source + '-' + profile + '-orchestrator.json', 'application/json');
         });
     }
 })();

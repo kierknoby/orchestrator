@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace FreePBX\modules\Orchestrator\Engine;
 
 require_once __DIR__.'/CommandCompiler.php';
-require_once __DIR__.'/Snapshot.php';
+require_once __DIR__.'/ConfigurationCapture.php';
 require_once __DIR__.'/ConfigurationValidator.php';
 require_once __DIR__.'/ReconciliationPlanner.php';
 require_once __DIR__.'/ComparisonPolicy.php';
@@ -12,26 +12,26 @@ require_once __DIR__.'/OutcomeVerifier.php';
 final class OrchestrationEngine
 {
     private CommandCompiler $compiler;
-    private Snapshot $snapshot;
+    private ConfigurationCapture $capture;
     private ConfigurationValidator $validator;
 
     public function __construct()
     {
         $this->compiler=new CommandCompiler();
-        $this->snapshot=new Snapshot($this->compiler);
+        $this->capture=new ConfigurationCapture($this->compiler);
         $this->validator=new ConfigurationValidator();
     }
     public function profiles(): array { return $this->compiler->profiles(); }
     public function collectCommand(string $profile='all'): string { return $this->compiler->compile($profile); }
     public function collectManifest(string $profile='all'): array { return $this->compiler->describe($profile); }
-    public function import(string $input): array { return $this->snapshot->parse($input); }
-    public function exportSubset(string $input,string $profile): array { return $this->snapshot->subset($input,$profile); }
+    public function import(string $input): array { return $this->capture->parse($input); }
+    public function exportSubset(string $input,string $profile): array { return $this->capture->subset($input,$profile); }
     public function validate(string $input): array
     {
-        $snapshot=$this->import($input);
-        $issues=$this->validator->validate($snapshot);
-        return ['source'=>$snapshot['source'],'captured_at'=>$snapshot['captured_at'],'profile'=>$snapshot['profile'],
-            'hashes'=>$snapshot['hashes'],'issues'=>$issues,'status'=>$issues?'review_required':'no_known_issues_in_collected_sections'];
+        $capture=$this->import($input);
+        $issues=$this->validator->validate($capture);
+        return ['source'=>$capture['source'],'captured_at'=>$capture['captured_at'],'profile'=>$capture['profile'],
+            'hashes'=>$capture['hashes'],'issues'=>$issues,'status'=>$issues?'review_required':'no_known_issues_in_collected_sections'];
     }
     public function compare(string $reference,string $target,string $mapping=''): array
     {
@@ -66,10 +66,10 @@ final class OrchestrationEngine
     private function difference(array $left,array $right): array
     {
         $counts=[];
-        foreach ($right as $row) { $key=Snapshot::encode($row); $counts[$key]=($counts[$key]??0)+1; }
+        foreach ($right as $row) { $key=ConfigurationCapture::encode($row); $counts[$key]=($counts[$key]??0)+1; }
         $result=[];
         foreach ($left as $row) {
-            $key=Snapshot::encode($row);
+            $key=ConfigurationCapture::encode($row);
             if (($counts[$key]??0)>0) { $counts[$key]--; } else { $result[]=$row; }
         }
         return $result;

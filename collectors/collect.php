@@ -104,7 +104,7 @@ try {
             $active=true;
         }
         // Verify the configured section tables off the versioned profile. Transactional
-        // tables only: do not present a non-transactional collection as a consistent snapshot.
+        // tables only: do not present a non-transactional collection as a consistent capture.
         $tables=[];
         foreach ($orchestratorRules['sections'] as $rule) {
             $tables[$rule['table']]=true;
@@ -133,7 +133,7 @@ try {
             usort($rows,static function(array $a,array $b):int { return strcmp(orcEncode($a),orcEncode($b)); });
             $canonical=orcEncode($rows);
             $total+=strlen($canonical);
-            if ($total>ORCHESTRATOR_CAPTURE_MAX_BYTES) { throw new RuntimeException('Snapshot exceeds output limit'); }
+            if ($total>ORCHESTRATOR_CAPTURE_MAX_BYTES) { throw new RuntimeException('Configuration capture exceeds output limit'); }
             $sets[$name]=$rows;
             $hashes[$name]=hash('sha256',$canonical);
         }
@@ -142,16 +142,16 @@ try {
                 if (!isset($guard['hashes'][$name]) || !hash_equals($guard['hashes'][$name],$hash)) { throw new RuntimeException('Target drift since plan'); }
             }
         }
-        $snapshot=['schema'=>2,'platform'=>'freepbx-config','profile'=>$orchestratorRules['profile'],'source'=>$source,
+        $capture=['schema'=>2,'platform'=>'freepbx-config','profile'=>$orchestratorRules['profile'],'source'=>$source,
             'captured_at'=>gmdate('Y-m-d\TH:i:s\Z'),'database_family'=>'MariaDB','sections'=>$sets,'hashes'=>$hashes];
-        $output=orcEncode($snapshot);
-        if (strlen($output)>ORCHESTRATOR_CAPTURE_MAX_BYTES) { throw new RuntimeException('Snapshot exceeds output limit'); }
+        $output=orcEncode($capture);
+        if (strlen($output)>ORCHESTRATOR_CAPTURE_MAX_BYTES) { throw new RuntimeException('Configuration capture exceeds output limit'); }
     } finally {
         if ($active) { $db->exec('ROLLBACK'); }
     }
     echo $output.PHP_EOL;
 } catch (Throwable $e) {
     // Avoid displaying database errors (which may contain data or credentials).
-    fwrite(STDERR,"Orchestrator: collection aborted; no snapshot emitted. Verify target, local access, transactional schema, platform and snapshot freshness.\n");
+    fwrite(STDERR,"Orchestrator: collection aborted; no configuration capture emitted. Verify target, local access, transactional schema, platform and capture freshness.\n");
     exit(1);
 }

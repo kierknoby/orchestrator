@@ -6,7 +6,7 @@ The project should evolve in separately reviewable steps. Use development branch
 
 - One PHP 7.4-compatible application architecture, standard module metadata and dedicated Admin workbench plus CLI adapter.
 - Version-reviewed declarative inspection operations; profile compiler, integrity-checked copyable and downloadable PHP commands, lint gate and SHA-256 manifest.
-- Portable schema-2 snapshots and scoped extension/routing exports, per-section hashes, profile-aware cross-version comparison and explicit trunk-role mapping.
+- Portable schema-2 configuration captures and scoped extension/routing exports, per-section hashes, profile-aware cross-version comparison and explicit trunk-role mapping.
 - Typed reconciliation candidates, target-only preservation, graph dependencies, plan integrity manifest and target-bound read-only pre-flight.
 - Strict input, output and credential boundaries. Corrective adapters not enabled.
 

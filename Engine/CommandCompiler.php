@@ -35,7 +35,7 @@ final class CommandCompiler
         $runner=(string)file_get_contents(__DIR__.'/../collectors/collect.php');
         if (strpos($runner,'<?php')!==0) { throw new \RuntimeException('Invalid bundled collector.'); }
         // var_export emits a PHP literal, not executable data. No arbitrary code can be
-        // constructed from snapshots, even where a host/hash is bound to pre-flight.
+        // constructed from configuration captures, even where a host/hash is bound to pre-flight.
         $code="<?php\ndeclare(strict_types=1);\n\$orchestratorRules = ".var_export($rules,true).";\n".substr($runner,5);
         if (preg_match('/^ORCHESTRATOR_PAYLOAD_V2$/m',$code)) { throw new \RuntimeException('Invalid collector delimiter.'); }
         return rtrim($code,"\n")."\n";

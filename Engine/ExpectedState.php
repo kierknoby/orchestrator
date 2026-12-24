@@ -10,17 +10,17 @@ final class ExpectedState
         'trunk_sequences'=>[0,1],'dial_patterns'=>[0,1,2,3,4],
     ];
     private static function key(array $row,array $columns): string {
-        return Snapshot::encode(array_map(static function($index)use($row){return $row[$index];},$columns));
+        return ConfigurationCapture::encode(array_map(static function($index)use($row){return $row[$index];},$columns));
     }
     /** Project intended records in memory, preserving all target-only records. */
     public static function project(array $rawTarget,array $candidates,array $roles): array
     {
         $reverse=[];
-        foreach ($roles as $role) { $reverse[Snapshot::encode([$role['reference']])]=$role['target']; }
+        foreach ($roles as $role) { $reverse[ConfigurationCapture::encode([$role['reference']])]=$role['target']; }
         $translate=static function(string $resource,array $row)use($reverse):array {
             $index=$resource==='trunks'?0:($resource==='trunk_sequences'?2:null);
             if ($index!==null) {
-                $key=Snapshot::encode([$row[$index]]);
+                $key=ConfigurationCapture::encode([$row[$index]]);
                 if (isset($reverse[$key])) $row[$index]=$reverse[$key];
             }
             return $row;
@@ -49,9 +49,9 @@ final class ExpectedState
         }
         foreach ($indexes as $section=>$records) {
             $rows=array_values($records);
-            usort($rows,static function($a,$b){return strcmp(Snapshot::encode($a),Snapshot::encode($b));});
+            usort($rows,static function($a,$b){return strcmp(ConfigurationCapture::encode($a),ConfigurationCapture::encode($b));});
             $projected['sections'][$section]=$rows;
-            $projected['hashes'][$section]=hash('sha256',Snapshot::encode($rows));
+            $projected['hashes'][$section]=hash('sha256',ConfigurationCapture::encode($rows));
         }
         $hashes=$projected['hashes'];
         unset($hashes['pending_reload']);
