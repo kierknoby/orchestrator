@@ -20,8 +20,8 @@ final class OutcomeVerifier
             throw new \InvalidArgumentException('A blocked plan has no verifiable desired outcome.');
         }
         $beforeTime=strtotime($plan['target_precondition']['captured_at']);
-        $afterTime=strtotime($after['captured_at']);
-        if ($beforeTime===false || $afterTime===false || $afterTime<=$beforeTime || abs(time()-$afterTime)>900) {
+        $afterTime=strtotime($after['captured_at']); $now=time();
+        if ($beforeTime===false || $afterTime===false || $afterTime<=$beforeTime || $afterTime>$now || $now-$afterTime>900) {
             throw new \InvalidArgumentException('A fresh post-change snapshot is required.');
         }
         $actual=$after['hashes']; unset($actual['pending_reload']);

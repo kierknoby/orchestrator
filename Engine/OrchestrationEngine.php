@@ -93,10 +93,11 @@ final class OrchestrationEngine
         $before=$this->import($targetBefore); $after=$this->import($targetAfter);
         // Approval is bound to the exact target/profile and every collected section hash,
         // including pending application and framework version. A fresh capture is required.
+        $beforeTime=strtotime($before['captured_at']); $afterTime=strtotime($after['captured_at']); $now=time();
         $same=$before['source']===$after['source'] && $before['profile']===$after['profile']
             && $before['hashes']===$after['hashes']
-            && strtotime($after['captured_at'])>strtotime($before['captured_at'])
-            && abs(time()-strtotime($after['captured_at']))<=900;
+            && $beforeTime!==false && $afterTime!==false && $afterTime>$beforeTime
+            && $afterTime<=$now && $now-$afterTime<=900;
         return ['status'=>$same?'preflight_unchanged':'preflight_changed','target'=>$after['source'],
             'message'=>$same?'Collected target state is unchanged. No write commands are enabled.':'Target, profile, time or captured configuration changed; discard the plan.'];
     }
