@@ -1,4 +1,4 @@
-# Orchestrator 0.1.3
+# Orchestrator 0.1.4
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -14,7 +14,7 @@ The source targets PHP 7.4 syntax. Portable configuration captures use schema ve
 
 ## Guided workflow
 
-The Admin workbench presents four stages: **Capture**, **Compare**, **Reconcile** and **Verify**. Capture locally with the native CLI command, for example `fwconsole orchestrator capture --profile=all`; or use **Capture local PBX into target** in the authenticated workbench. That button runs the existing bounded read-only collector under the web process's current permissions, without sudo or privilege escalation. Successful JSON replaces only the target field and is offered for download; failures leave its prior target capture intact. Reference data is preserved. An alternate portable script can be generated from the Capture stage for an engineer to run locally.
+The Admin workbench presents four stages: **Capture**, **Compare**, **Reconcile** and **Verify**. The preferred method is **Capture local PBX into target** in the authenticated workbench. It runs the bounded read-only collector under the web process's current permissions, without sudo or privilege escalation. Successful JSON replaces only the target field and is offered for download; failures leave its prior target capture intact. Reference data is preserved. Native CLI capture (`fwconsole orchestrator capture --profile=all`) remains available under Capture's expandable technical details. An alternate portable script can also be generated there for an engineer to run locally.
 
 1. Select a profile: identity, extensions, routing or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.

@@ -155,15 +155,79 @@
     margin: 8px 6px 0 0;
 }
 
-#orchestrator-workbench .btn-primary {
-    background-color: #5b2c83;
-    border-color: #4a236b;
+#orchestrator-workbench .btn-primary,
+#orchestrator-workbench .btn-primary:visited {
+    color: #fff;
+    background-color: #4b1f70;
+    border-color: #3a1856;
 }
 
-#orchestrator-workbench .btn-primary:hover,
-#orchestrator-workbench .btn-primary:focus {
-    background-color: #49236a;
-    border-color: #381b50;
+#orchestrator-workbench .btn-primary:hover {
+    color: #fff;
+    background-color: #35144f;
+    border-color: #29103d;
+}
+
+#orchestrator-workbench .btn-primary:focus,
+#orchestrator-workbench .btn-primary:focus-visible,
+#orchestrator-workbench .btn-primary:active,
+#orchestrator-workbench .btn-primary.active {
+    color: #fff;
+    background-color: #35144f;
+    border-color: #211032;
+    outline: 3px solid #1f5f99;
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+#orchestrator-workbench .btn-primary:disabled,
+#orchestrator-workbench .btn-primary.disabled,
+#orchestrator-workbench fieldset:disabled .btn-primary {
+    color: #333;
+    background-color: #e2e2e2;
+    border-color: #767676;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+#orchestrator-workbench .btn-default,
+#orchestrator-workbench .btn-default:visited {
+    color: #252525;
+    background-color: #f7f7f7;
+    border-color: #666;
+}
+
+#orchestrator-workbench .btn-default:hover {
+    color: #111;
+    background-color: #e5e5e5;
+    border-color: #444;
+}
+
+#orchestrator-workbench .btn-default:focus,
+#orchestrator-workbench .btn-default:focus-visible,
+#orchestrator-workbench .btn-default:active,
+#orchestrator-workbench .btn-default.active {
+    color: #111;
+    background-color: #dedede;
+    border-color: #333;
+    outline: 3px solid #1f5f99;
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+#orchestrator-workbench .btn-default:disabled,
+#orchestrator-workbench .btn-default.disabled,
+#orchestrator-workbench fieldset:disabled .btn-default {
+    color: #333;
+    background-color: #e2e2e2;
+    border-color: #767676;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+#orchestrator-workbench .btn-primary:focus:not(:focus-visible),
+#orchestrator-workbench .btn-default:focus:not(:focus-visible) {
+    outline: none;
 }
 
 #orchestrator-workbench .orchestrator-advanced {

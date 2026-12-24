@@ -2,13 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.3</version>
+  <version>0.1.4</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
-  *0.1.3 Experimental module* Adds authenticated, bounded local PBX capture in the workbench; no privilege escalation or corrective writes.
+  *0.1.4 Experimental module* Improves workbench button contrast and makes authenticated GUI capture the preferred workflow.
   </changelog>
   <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
   <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>

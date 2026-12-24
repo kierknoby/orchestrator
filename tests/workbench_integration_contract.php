@@ -101,10 +101,19 @@ try {
     contractCheck(strpos($html,'Capture')!==false && strpos($html,'Compare')!==false && strpos($html,'Reconcile')!==false && strpos($html,'Verify')!==false
         && strpos($html,'stage-capture')<strpos($html,'stage-compare') && strpos($html,'stage-compare')<strpos($html,'stage-reconcile') && strpos($html,'stage-reconcile')<strpos($html,'stage-verify'),
         'workbench presents Capture, Compare, Reconcile and Verify in order');
-    contractCheck(strpos($html,'fwconsole orchestrator capture --profile=all')!==false
-        && strpos($html,'Capture local PBX into target')!==false
-        && strpos($html,'current authenticated web process permissions')!==false,
-        'preferred local CLI and authenticated GUI capture actions are explicit');
+    contractCheck(strpos($html,'Capture local PBX into target')!==false
+        && strpos($html,'current authenticated web process permissions')!==false
+        && strpos($html,'<details class="orchestrator-advanced"><summary>Technical details: alternative local CLI capture')!==false,
+        'GUI capture is primary and CLI capture is in collapsed technical details');
+    $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
+    contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
+        && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
+        && strpos($css,'#orchestrator-workbench .btn-primary:focus-visible')!==false
+        && strpos($css,'#orchestrator-workbench .btn-primary:disabled')!==false
+        && strpos($css,'#orchestrator-workbench .btn-default:hover')!==false
+        && strpos($css,'#orchestrator-workbench .btn-default:focus-visible')!==false
+        && strpos($css,'#orchestrator-workbench .btn-default:disabled')!==false,
+        'module-scoped primary and secondary button contrast covers normal, hover, focus and disabled states');
     contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Alternative: generate a portable inspection script')!==false
         && strpos($html,'orchestrator-local-capture-command')!==false,'verbose script generation is secondary to local capture');
     contractCheck(strpos($html,'name="orchestrator_token" value="'.$csrf.'"')!==false,'initial render includes simulated session CSRF token');

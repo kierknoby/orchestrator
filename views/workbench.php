@@ -49,7 +49,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.3 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.4 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -59,10 +59,8 @@ $manifest=$engine->collectManifest($profile);
         <div class="panel-heading"><span class="orchestrator-step">1</span><h2 id="stage-capture">Capture</h2><p>Collect and load the reference and target configurations.</p></div>
         <div class="panel-body">
           <div class="orchestrator-local-capture">
-            <h3>Preferred: capture locally with fwconsole</h3>
-            <p>Use this verified read-only command for local capture, or use the target-panel action below to capture through this authenticated workbench.</p>
-            <div class="input-group orchestrator-cli-command"><textarea class="form-control" rows="1" id="orchestrator-local-capture-command" data-command-prefix="fwconsole orchestrator capture --profile=" readonly spellcheck="false">fwconsole orchestrator capture --profile=<?= $escape($profile) ?></textarea><span class="input-group-btn"><button class="btn btn-default" type="button" data-copy="orchestrator-local-capture-command">Copy command</button></span></div>
-            <span id="orchestrator-copy-status" class="help-block" aria-live="polite"></span>
+            <h3>Capture this local PBX</h3>
+            <p>Use the target-panel action below to run the bounded read-only collector through this authenticated workbench. It runs with the existing web process permissions.</p>
           </div>
           <div class="orchestrator-capture-options">
             <label for="orchestrator-profile">Capture / export profile</label>
@@ -79,6 +77,11 @@ $manifest=$engine->collectManifest($profile);
               <button class="btn btn-default" type="button" data-copy="orchestrator-command">Copy script</button>
               <button class="btn btn-default" type="button" data-download-command="orchestrator-command" data-filename="orchestrator-inspection.sh">Download script</button>
               <p class="help-block">Command SHA-256: <code><?= $escape($manifest['sha256']) ?></code> &middot; <?= (int)$manifest['bytes'] ?> bytes<br>Payload SHA-256: <code><?= $escape($manifest['payload_sha256']) ?></code></p>
+            </details>
+            <details class="orchestrator-advanced"><summary>Technical details: alternative local CLI capture</summary>
+              <p>For capture from a shell instead, run the verified native FreePBX command. It does not execute through this web interface.</p>
+              <div class="input-group orchestrator-cli-command"><textarea class="form-control" rows="1" id="orchestrator-local-capture-command" data-command-prefix="fwconsole orchestrator capture --profile=" readonly spellcheck="false">fwconsole orchestrator capture --profile=<?= $escape($profile) ?></textarea><span class="input-group-btn"><button class="btn btn-default" type="button" data-copy="orchestrator-local-capture-command">Copy command</button></span></div>
+              <span id="orchestrator-copy-status" class="help-block" aria-live="polite"></span>
             </details>
           </div>
           <div class="row orchestrator-capture-row">

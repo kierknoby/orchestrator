@@ -68,7 +68,7 @@ const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
     assert.match(ids['orchestrator-copy-status'].textContent,/Command selected/);
     console.log('PASS: preferred local CLI capture command can be copied');
     assert.match(ids['orchestrator-local-capture-command'].value,/^fwconsole orchestrator capture --profile=all$/);
-    console.log('PASS: preferred capture command is local CLI, not web execution');
+    console.log('PASS: alternative local CLI capture command is available in technical details');
     ids['orchestrator-profile'].value='extensions';
     ids['orchestrator-profile'].handlers.change();
     assert.equal(ids['orchestrator-local-capture-command'].value,'fwconsole orchestrator capture --profile=extensions');
