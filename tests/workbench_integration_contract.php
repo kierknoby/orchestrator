@@ -91,9 +91,9 @@ try {
         try { return requestWorkbench($path); }
         finally { unlink($path); }
     };
-    $post=static function(string $action,string $token,string $reference='',string $target='') {
+    $post=static function(string $action,string $token,string $reference='',string $target='',string $extensionSelection='') {
         return ['orchestrator_token'=>$token,'collector_profile'=>'all','reference'=>$reference,'target'=>$target,
-            'preflightInput'=>'','planInput'=>'','trunk_mapping'=>'','orchestrator_action'=>$action];
+            'preflightInput'=>'','planInput'=>'','trunk_mapping'=>'','extensionSelection'=>$extensionSelection,'orchestrator_action'=>$action];
     };
 
     $html=$makeRequest('GET',[]);
@@ -167,6 +167,34 @@ try {
     contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Inspect typed plan and checksums')!==false
         && strpos($html,'<details class="orchestrator-advanced"><summary>Inspect raw evidence and action candidates')!==false,
         'plan commands, checksums and raw evidence are expandable');
+
+    $broaderReference=(new OrchestrationEngine())->import($target);
+    $broaderReference['sections']['extensions'][]=['910','Selective User A','','novm'];
+    $broaderReference['sections']['devices'][]=['910','pjsip','910','fixed','',''];
+    $broaderReference['sections']['extensions'][]=['920','Selective User B','','novm'];
+    $broaderReference['sections']['devices'][]=['920','pjsip','920','fixed','',''];
+    $broaderReference=signCapture($broaderReference);
+    $broaderReferenceJson=ConfigurationCapture::encode($broaderReference);
+    $html=$makeRequest('POST',$post('reconcile',$csrf,$broaderReferenceJson,$target));
+    contractCheck(strpos($html,'orchestrator-extension-selection')!==false
+        && strpos($html,'910 — Selective User A')!==false && strpos($html,'920 — Selective User B')!==false,
+        'full reconciliation offers only eligible missing PJSIP extension choices');
+    $html=$makeRequest('POST',$post('isolate_extension',$csrf,$broaderReferenceJson,$target,'910'));
+    contractCheck(strpos($html,'Download isolated plan')!==false
+        && strpos($html,'fwconsole orchestrator preflight-create orchestrator-isolated-extension-plan.json')!==false
+        && strpos($html,'Selected User A')===false,
+        'server revalidates selection and renders isolated plan download and fresh preflight instructions');
+    preg_match('/<textarea id="orchestrator-plan-export" hidden readonly>(.*?)<\/textarea>/s',$html,$planMatch);
+    $isolatedPlan=json_decode(htmlspecialchars_decode($planMatch[1]??'',ENT_QUOTES),true,20,JSON_THROW_ON_ERROR);
+    contractCheck(count($isolatedPlan['candidates']??[])===2 && count($isolatedPlan['deferred_operations']??[])===2
+        && $isolatedPlan['candidates'][0]['desired'][0]==='910',
+        'GUI isolated result contains only selected pair and lists deferred operations');
+    $html=$makeRequest('POST',$post('isolate_extension','invalid-token',$broaderReferenceJson,$target,'910'));
+    contractCheck(strpos($html,'Invalid request token.')!==false && strpos($html,'Download isolated plan')===false,
+        'selective isolation requires the existing valid CSRF token');
+    $html=$makeRequest('POST',$post('isolate_extension',$csrf,$broaderReferenceJson,$target,'100'));
+    contractCheck(strpos($html,'class="alert alert-danger"')!==false
+        && strpos($html,'Download isolated plan')===false,'GUI rejects forged ineligible selection server-side');
 
     $existingTarget=$target;
     $html=$makeRequest('POST',$post('capture_target',$csrf,$reference,$existingTarget),['capture_json'=>$extensionReference]);

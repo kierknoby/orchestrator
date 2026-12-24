@@ -2,13 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.10</version>
+  <version>0.1.11</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
-  *0.1.10 Experimental module* Updates workbench accents to accessible FreePBX-style teal and green.
+  *0.1.11 Experimental module* Adds GUI selection and review/download of an isolated extension/device pair.
   </changelog>
   <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
   <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>

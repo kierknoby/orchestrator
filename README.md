@@ -1,4 +1,4 @@
-# Orchestrator 0.1.10
+# Orchestrator 0.1.11
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -23,6 +23,8 @@ The adapter also provides a non-executing correction pre-flight gate. It require
 `fwconsole orchestrator preflight-create <plan-file>` reads a bounded sealed plan file and obtains its evidence from a new local `capture --profile=all` through the existing engine before invoking that gate. It does not accept a supplied target/replacement capture or stdin as current-state evidence. The command prints sanitized structured JSON; rejected plans and failed local captures exit non-zero. It never invokes the native adapter's execution method or changes configuration. Contract tests use a fake PHP collector and synthetic captures; no PBX is contacted.
 
 For a broader reconciliation result, `fwconsole orchestrator reconcile <reference-file> <target-file> --extension=999` can emit a resealed review plan containing only one supported missing fixed PJSIP extension and its required device. It preserves the original target identity/profile/capture/hash preconditions and guarded read-only command, recomputes projected expected hashes from that pair alone, and lists omitted candidates under `deferred_operations`. Ambiguous, existing, unsupported, blocked, or non-pair selections are rejected. This is still review-only; it does not enable writes or Apply Config, and the normal reconcile output is unchanged when `--extension` is omitted.
+
+The Reconcile stage in the workbench presents a selector after preparing an eligible full plan. Choosing an extension submits the original captures through the existing CSRF-protected form; the server rebuilds the plan and validates the selected pair again before rendering a separate isolated-plan download. Deferred operations are listed, original target guards are retained, and the UI provides `fwconsole orchestrator preflight-create` instructions. Full reconciliation remains available by preparing the full plan again. Both forms remain review-only and corrective writes stay disabled.
 
 1. Select a profile: identity, extensions, routing or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.

@@ -6,7 +6,7 @@ if (!defined('FREEPBX_IS_AUTH') || !isset($engine)) {
 use FreePBX\modules\Orchestrator\Engine\CommandCompiler;
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 $escape=static function(string $value):string { return htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); };
-$reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping='';
+$reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping=''; $extensionSelection='';
 $result=null; $error=''; $export=''; $notice=''; $profile='all'; $captureReady=false;
 if (session_status()!==PHP_SESSION_ACTIVE) { http_response_code(403); exit('Authenticated administration session required.'); }
 if (!isset($_SESSION['orchestrator_csrf'])) { $_SESSION['orchestrator_csrf']=bin2hex(random_bytes(32)); }
@@ -26,7 +26,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
         $chosen=$_POST['collector_profile']??'all';
         if (!is_string($chosen) || !isset($engine->profiles()[$chosen])) { throw new InvalidArgumentException('Unknown inspection profile.'); }
         $profile=$chosen;
-        foreach (['reference','target','preflightInput','planInput'] as $field) {
+        foreach (['reference','target','preflightInput','planInput','extensionSelection'] as $field) {
             $value=$_POST[$field]??'';
             if (!is_string($value) || strlen($value)>CommandCompiler::MAX_BYTES) { throw new InvalidArgumentException('Configuration capture exceeds 2 MB.'); }
             ${$field}=$value;
@@ -56,6 +56,16 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $validatedTarget=$validateCapture($target,'Target');
               $result=$engine->plan($validatedReference,$validatedTarget,$mapping);
               break;
+            case 'isolate_extension':
+              $validatedReference=$validateCapture($reference,'Reference');
+              $validatedTarget=$validateCapture($target,'Target');
+              if (!preg_match('/^[0-9]{1,20}$/D',$extensionSelection) || $extensionSelection==='0') {
+                throw new InvalidArgumentException('Select a supported missing PJSIP extension.');
+              }
+              $targetCapture=$engine->import($validatedTarget);
+              $fullPlan=$engine->plan($validatedReference,$validatedTarget,$mapping);
+              $result=\FreePBX\modules\Orchestrator\Engine\NativeExtensionAdapter::isolateCreatePlan($fullPlan,$targetCapture,$extensionSelection);
+              break;
             case 'verify_preflight': $result=$engine->verifyPreflight($target,$preflightInput); break;
             case 'verify_outcome': $result=$engine->verifyOutcome($planInput,$preflightInput); break;
             default: throw new InvalidArgumentException('Unrecognised action.');
@@ -73,7 +83,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.10 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.11 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -204,6 +214,49 @@ $manifest=$engine->collectManifest($profile);
       <?php if (isset($result['preflight'])): ?>
         <p>Review candidate operations. Target-only items will not be deleted. Corrective execution is disabled. Run this target-bound read-only pre-flight before considering any independently reviewed change.</p>
         <p><?= count($result['candidates']) ?> candidate operations; <?= count($result['preserve']) ?> target-only items preserved.</p>
+        <?php
+          $eligibleExtensions=[];
+          if (($result['status']??null)==='review_only' && !isset($result['deferred_operations'])) {
+            foreach ($result['candidates'] as $extensionCandidate) {
+              if (($extensionCandidate['resource']??null)!=='extensions'
+                  || ($extensionCandidate['operation']??null)!=='create_candidate'
+                  || !isset($extensionCandidate['provisioning_draft'])
+                  || ($extensionCandidate['provisioning_draft']['kind']??null)!=='create_pjsip_extension') { continue; }
+              foreach ($result['candidates'] as $deviceCandidate) {
+                if (($deviceCandidate['resource']??null)==='devices'
+                    && ($deviceCandidate['operation']??null)==='create_candidate'
+                    && ($deviceCandidate['depends_on']??null)===[$extensionCandidate['id']]
+                    && ($deviceCandidate['desired'][0]??null)===($extensionCandidate['desired'][0]??null)
+                    && ($deviceCandidate['desired'][2]??null)===($extensionCandidate['desired'][0]??null)) {
+                  $eligibleExtensions[(string)$extensionCandidate['desired'][0]]=$extensionCandidate['desired'][1]??'';
+                  break;
+                }
+              }
+            }
+          }
+        ?>
+        <?php if ($eligibleExtensions): ?>
+          <form method="post" action="" class="orchestrator-isolate-form">
+            <input type="hidden" name="orchestrator_token" value="<?= $escape($csrf) ?>">
+            <input type="hidden" name="collector_profile" value="<?= $escape($profile) ?>">
+            <input type="hidden" name="reference" value="<?= $escape($reference) ?>">
+            <input type="hidden" name="target" value="<?= $escape($target) ?>">
+            <input type="hidden" name="preflightInput" value="<?= $escape($preflightInput) ?>">
+            <input type="hidden" name="planInput" value="<?= $escape($planInput) ?>">
+            <input type="hidden" name="trunk_mapping" value="<?= $escape($mapping) ?>">
+            <label for="orchestrator-extension-selection">Select an eligible missing PJSIP extension for pair isolation</label>
+            <select class="form-control" id="orchestrator-extension-selection" name="extensionSelection" required>
+              <option value="">Choose an extension</option>
+              <?php foreach ($eligibleExtensions as $number=>$name): ?>
+                <option value="<?= $escape($number) ?>" <?= $extensionSelection===$number?'selected':'' ?>><?= $escape($number.' — '.$name) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <button class="btn btn-default" type="submit" name="orchestrator_action" value="isolate_extension">Isolate pair for review</button>
+            <p class="help-block">The server rebuilds the plan and revalidates this selection. The full plan remains available by preparing reconciliation again.</p>
+          </form>
+        <?php endif; ?>
+      <?php endif; ?>
+      <?php if (isset($result['preflight']) && !isset($result['deferred_operations'])): ?>
         <textarea id="orchestrator-plan-export" hidden readonly><?= $escape(ConfigurationCapture::encode($result)) ?></textarea>
         <button class="btn btn-default" type="button" data-download-command="orchestrator-plan-export" data-filename="orchestrator-reconciliation-plan.json">Download typed plan</button>
         <details class="orchestrator-advanced"><summary>Inspect typed plan and checksums</summary>
@@ -212,6 +265,17 @@ $manifest=$engine->collectManifest($profile);
           <button class="btn btn-default" type="button" data-copy="orchestrator-guarded-command">Copy pre-flight command</button>
           <button class="btn btn-default" type="button" data-download-command="orchestrator-guarded-command" data-filename="orchestrator-preflight.sh">Download pre-flight</button>
           <p class="help-block">Command SHA-256: <code><?= $escape($result['preflight']['sha256']) ?></code></p>
+        </details>
+      <?php endif; ?>
+      <?php if (isset($result['deferred_operations'])): ?>
+        <p>Isolated extension <strong><?= $escape((string)($result['candidates'][0]['desired'][0]??'')) ?></strong> with its dependent device. <?= count($result['deferred_operations']) ?> other operations are deferred; target guards are retained and writes remain disabled.</p>
+        <textarea id="orchestrator-plan-export" hidden readonly><?= $escape(ConfigurationCapture::encode($result)) ?></textarea>
+        <button class="btn btn-default" type="button" data-download-command="orchestrator-plan-export" data-filename="orchestrator-isolated-extension-plan.json">Download isolated plan</button>
+        <p class="help-block">For a fresh local target check, use <code>fwconsole orchestrator preflight-create orchestrator-isolated-extension-plan.json</code>. This command only checks the plan; it does not apply changes.</p>
+        <details class="orchestrator-advanced"><summary>Inspect isolated plan and deferred operations</summary>
+          <p><small>Plan SHA-256: <code><?= $escape($result['plan_sha256']) ?></code></small></p>
+          <p><?= count($result['candidates']) ?> selected operations; <?= count($result['deferred_operations']) ?> deferred operations.</p>
+          <pre class="orchestrator-evidence"><?= $escape(json_encode($result['deferred_operations'],JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)) ?></pre>
         </details>
       <?php endif; ?>
       <?php if (isset($result['sections'])): ?>
