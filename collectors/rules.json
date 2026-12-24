@@ -1,0 +1,184 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profiles": {
+    "identity": [
+      "framework",
+      "pending_reload"
+    ],
+    "extensions": [
+      "framework",
+      "pending_reload",
+      "extensions",
+      "devices"
+    ],
+    "routing": [
+      "framework",
+      "pending_reload",
+      "extensions",
+      "devices",
+      "inbound_routes",
+      "outbound_routes",
+      "route_sequence",
+      "dial_patterns",
+      "trunks",
+      "trunk_sequences"
+    ],
+    "all": [
+      "framework",
+      "pending_reload",
+      "extensions",
+      "devices",
+      "inbound_routes",
+      "outbound_routes",
+      "route_sequence",
+      "dial_patterns",
+      "trunks",
+      "trunk_sequences",
+      "module_inventory"
+    ]
+  },
+  "sections": {
+    "framework": {
+      "table": "modules",
+      "fields": {
+        "version": "modules.version"
+      },
+      "filter": "framework",
+      "maximum": 1
+    },
+    "pending_reload": {
+      "table": "admin",
+      "fields": {
+        "value": "admin.value"
+      },
+      "filter": "pending_reload",
+      "maximum": 1
+    },
+    "extensions": {
+      "table": "users",
+      "fields": {
+        "extension": "users.extension",
+        "display_name": "users.name",
+        "outbound_cid": "users.outboundcid",
+        "voicemail": "users.voicemail"
+      },
+      "maximum": 5000
+    },
+    "devices": {
+      "table": "devices",
+      "fields": {
+        "device": "devices.id",
+        "technology": "devices.tech",
+        "user": "devices.user",
+        "device_type": "devices.devicetype",
+        "emergency_cid": "devices.emergency_cid",
+        "hint_override": "devices.hint_override"
+      },
+      "maximum": 5000
+    },
+    "inbound_routes": {
+      "table": "incoming",
+      "fields": {
+        "dialled_number": "incoming.extension",
+        "caller_id": "incoming.cidnum",
+        "destination": "incoming.destination",
+        "description": "incoming.description"
+      },
+      "maximum": 5000
+    },
+    "outbound_routes": {
+      "table": "outbound_routes",
+      "fields": {
+        "route": "outbound_routes.name",
+        "outbound_cid": "outbound_routes.outcid",
+        "cid_mode": "outbound_routes.outcid_mode",
+        "emergency": "outbound_routes.emergency_route",
+        "intracompany": "outbound_routes.intracompany_route",
+        "music_on_hold": "outbound_routes.mohclass",
+        "destination": "outbound_routes.dest",
+        "time_mode": "outbound_routes.time_mode",
+        "timezone": "outbound_routes.timezone",
+        "notification_on": "outbound_routes.notification_on"
+      },
+      "maximum": 5000
+    },
+    "route_sequence": {
+      "table": "outbound_route_sequence",
+      "fields": {
+        "route": "outbound_routes.name",
+        "sequence": "outbound_route_sequence.seq"
+      },
+      "joins": [
+        {
+          "table": "outbound_routes",
+          "left": "outbound_route_sequence.route_id",
+          "right": "outbound_routes.route_id"
+        }
+      ],
+      "maximum": 5000
+    },
+    "dial_patterns": {
+      "table": "outbound_route_patterns",
+      "fields": {
+        "route": "outbound_routes.name",
+        "prefix": "outbound_route_patterns.match_pattern_prefix",
+        "match": "outbound_route_patterns.match_pattern_pass",
+        "caller_id": "outbound_route_patterns.match_cid",
+        "prepend": "outbound_route_patterns.prepend_digits"
+      },
+      "joins": [
+        {
+          "table": "outbound_routes",
+          "left": "outbound_route_patterns.route_id",
+          "right": "outbound_routes.route_id"
+        }
+      ],
+      "maximum": 20000
+    },
+    "trunks": {
+      "table": "trunks",
+      "fields": {
+        "trunk": "trunks.name",
+        "technology": "trunks.tech",
+        "disabled": "trunks.disabled",
+        "outbound_cid": "trunks.outcid",
+        "keep_cid": "trunks.keepcid",
+        "max_channels": "trunks.maxchans",
+        "dialout_prefix": "trunks.dialoutprefix",
+        "continue_on_busy": "trunks.continue"
+      },
+      "maximum": 5000
+    },
+    "trunk_sequences": {
+      "table": "outbound_route_trunks",
+      "fields": {
+        "route": "outbound_routes.name",
+        "sequence": "outbound_route_trunks.seq",
+        "trunk": "trunks.name"
+      },
+      "joins": [
+        {
+          "table": "outbound_routes",
+          "left": "outbound_route_trunks.route_id",
+          "right": "outbound_routes.route_id"
+        },
+        {
+          "table": "trunks",
+          "left": "outbound_route_trunks.trunk_id",
+          "right": "trunks.trunkid"
+        }
+      ],
+      "maximum": 20000
+    },
+    "module_inventory": {
+      "table": "modules",
+      "fields": {
+        "module": "modules.modulename",
+        "version": "modules.version",
+        "enabled": "modules.enabled"
+      },
+      "maximum": 5000
+    }
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profile": "all",
+  "source": "demo-target",
+  "captured_at": "2026-01-01T12:00:00Z",
+  "database_family": "MariaDB",
+  "sections": {
+    "framework": [
+      [
+        "17.0.1"
+      ]
+    ],
+    "pending_reload": [
+      [
+        "false"
+      ]
+    ],
+    "extensions": [
+      [
+        "100",
+        "Example User A",
+        "",
+        "novm"
+      ],
+      [
+        "300",
+        "Target Only",
+        "",
+        "novm"
+      ]
+    ],
+    "devices": [
+      [
+        "100",
+        "pjsip",
+        "100",
+        "fixed",
+        "",
+        ""
+      ],
+      [
+        "300",
+        "pjsip",
+        "300",
+        "fixed",
+        "",
+        ""
+      ]
+    ],
+    "inbound_routes": [
+      [
+        "5550100",
+        "",
+        "from-did-direct,100,1",
+        "Example inbound route"
+      ]
+    ],
+    "outbound_routes": [
+      [
+        "Example Domestic",
+        "",
+        "",
+        "no",
+        "no",
+        "default",
+        "",
+        "",
+        "",
+        "call"
+      ]
+    ],
+    "route_sequence": [
+      [
+        "Example Domestic",
+        "0"
+      ]
+    ],
+    "dial_patterns": [
+      [
+        "Example Domestic",
+        "",
+        "2XX",
+        "",
+        ""
+      ]
+    ],
+    "trunks": [
+      [
+        "Example Carrier",
+        "pjsip",
+        "off",
+        "",
+        "off",
+        "10",
+        "",
+        "off"
+      ]
+    ],
+    "trunk_sequences": [
+      [
+        "Example Domestic",
+        "0",
+        "Example Carrier"
+      ]
+    ],
+    "module_inventory": [
+      [
+        "core",
+        "17.0.1",
+        "1"
+      ]
+    ]
+  },
+  "hashes": {
+    "framework": "dcbd6799ad1ee69582027b43f6bdf5526728b95f47a4d13e95ead3cbfe919ca3",
+    "pending_reload": "80ce3eefb8236c751a799284c7d4912d0e2a8f4cfc4744f36435fe6f2e8ae1b2",
+    "extensions": "e1a1d2061574409d43b7e487a71e21be6549b6d5c6f003dc9eb0456ee9611f04",
+    "devices": "b8ad94c197f31edef443e47bb6141a55136b8d0298227df938448ccc7dc404e6",
+    "inbound_routes": "5bd7ccbe340403f574f4ae2040bc7404c4150f50809a8c03995dbe391f3ef8e3",
+    "outbound_routes": "c816a5a3a9ec1ee50c5421f36d1bb01cb3e99d4ae272e8197142431360717f90",
+    "route_sequence": "6cace3e0fb5f4d36cbb89110d09e3405b76f37225ef9486857a78e026f4730c6",
+    "dial_patterns": "0c7dd3f13305c29c49638b9e253aa3a39ba4b6c26fb8b2c2113df4b477f8e0b3",
+    "trunks": "ace8d51797051300ad2a2faaf9228a9f68c56b2277e85a454a8ef96800f7e205",
+    "trunk_sequences": "c94b21533ed88b98503033bd615121673e160c690d4ad35e7979569de4a9dfc2",
+    "module_inventory": "e2c2dede66bf80761de6ca18b17d4302cd2194ce752ccb534b8a20ba4de1f8d2"
+  }
+}

@@ -1,0 +1,104 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../Engine/OrchestrationEngine.php';
+
+use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
+use FreePBX\modules\Orchestrator\Engine\RuleRegistry;
+use FreePBX\modules\Orchestrator\Engine\Snapshot;
+use FreePBX\modules\Orchestrator\Engine\PlanManifest;
+use FreePBX\modules\Orchestrator\Engine\OperationGraph;
+
+$engine=new OrchestrationEngine();
+$ref=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
+$target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
+$extensionFile=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
+$checks=0;
+function check(bool $condition,string $label):void {
+    global $checks;
+    if (!$condition) { throw new RuntimeException('FAIL: '.$label); }
+    ++$checks; echo "PASS: $label\n";
+}
+function rejects(callable $function,string $label):void {
+    try { $function(); } catch (Throwable $e) { check(true,$label); return; }
+    check(false,$label);
+}
+function signFixture(array $a):array {
+    foreach ($a['sections'] as $name=>$rows) {
+        usort($rows,static function($x,$y){return strcmp(Snapshot::encode($x),Snapshot::encode($y));});
+        $a['hashes'][$name]=hash('sha256',Snapshot::encode($rows));
+    }
+    return $a;
+}
+$original=$engine->import($ref);
+check(count($original['hashes'])===count($original['sections']),'section hash manifest');
+$equal=$original;
+$equal['source']='synthetic-peer';
+$equal['sections']['extensions']=array_reverse($equal['sections']['extensions']);
+check($engine->compare($ref,Snapshot::encode($equal))['status']==='collected_sections_match','semantic row order and hostname excluded from configuration hashes');
+$equal['sections']['framework']=[['17.0.1']];
+$equal=signFixture($equal);
+$cross=$engine->compare($ref,Snapshot::encode($equal));
+check($cross['status']==='collected_sections_match' && isset($cross['environment_differences']['framework']),'cross-version comparison separates platform changes');
+$mapped=$equal; $mapped['sections']['trunks'][0][0]='Example Peer Carrier'; $mapped['sections']['trunk_sequences'][0][2]='Example Peer Carrier'; $mapped=signFixture($mapped);
+$role=Snapshot::encode(['trunk_roles'=>[['reference'=>'Example Carrier','target'=>'Example Peer Carrier']]]);
+check($engine->compare($ref,Snapshot::encode($mapped))['status']==='review_required','unmapped difference remains visible');
+check($engine->compare($ref,Snapshot::encode($mapped),$role)['status']==='collected_sections_match','explicit equivalent trunk roles map for comparison');
+$mappedPlan=$engine->plan($ref,Snapshot::encode($mapped),$role);
+check($mappedPlan['target_precondition']['hashes']===$mapped['hashes'],'role mapping never modifies raw pre-flight hashes');
+$invalidRole=Snapshot::encode(['trunk_roles'=>[['reference'=>'Example Carrier','target'=>'Unknown']]]);
+rejects(static function()use($engine,$ref,$mapped,$invalidRole){$engine->compare($ref,Snapshot::encode($mapped),$invalidRole);},'unknown mapping rejected');
+$diff=$engine->compare($ref,$target);
+check(count($diff['sections']['extensions']['missing'])===1 && count($diff['sections']['extensions']['unexpected'])===1,'missing and target-only extensions');
+check(count($diff['sections']['dial_patterns']['missing'])===1,'missing dial pattern');
+$plan=$engine->plan($extensionFile,$target);
+check(count($plan['candidates'])===2 && count($plan['preserve'])===2,'typed extension/device plan preserves target-only data');
+check($plan['commands']===[] && $plan['preflight']['guarded'],'review-only plan, guarded read-only pre-flight');
+check($plan['candidates'][0]['resource']==='extensions' && $plan['candidates'][1]['depends_on']===[$plan['candidates'][0]['id']],'extension precedes attached device');
+check($plan['candidates'][0]['provisioning_draft']['kind']==='create_pjsip_extension','typed extension provisioning draft');
+check(PlanManifest::verify($plan),'plan integrity verification');
+$proposed=$engine->import($target);
+$proposed['sections']['extensions'][]=['200','Example User B','','novm'];
+$proposed['sections']['devices'][]=['200','pjsip','200','fixed','',''];
+$proposed['captured_at']=gmdate('Y-m-d\TH:i:s\Z');
+$proposed=signFixture($proposed);
+check($engine->verifyOutcome(Snapshot::encode($plan),Snapshot::encode($proposed))['status']==='proposed_configuration_matches','verify planned changes while preserving target-only resources');
+$proposed['sections']['extensions']=array_values(array_filter($proposed['sections']['extensions'],static function($r){return $r[0]!=='300';}));
+$proposed=signFixture($proposed);
+check($engine->verifyOutcome(Snapshot::encode($plan),Snapshot::encode($proposed))['status']==='review_required','unintended deletion fails outcome verification');
+$mutated=$plan; $mutated['target']='changed';
+check(!PlanManifest::verify($mutated),'altered plan detected');
+$cycle=[['id'=>str_repeat('a',64),'depends_on'=>[str_repeat('b',64)]],['id'=>str_repeat('b',64),'depends_on'=>[str_repeat('a',64)]]];
+rejects(static function()use($cycle){OperationGraph::order($cycle);},'dependency cycles rejected');
+check(strpos($plan['preflight']['command'],'demo-target')!==false,'pre-flight binds target identity');
+check($plan['preflight']['sha256']===hash('sha256',$plan['preflight']['command']),'exact command checksum');
+check($engine->import(Snapshot::encode($original))===$original,'portable snapshot roundtrip');
+$subset=$engine->exportSubset($ref,'extensions');
+check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
+check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');
+$bad=$original; unset($bad['hashes']);
+rejects(static function()use($engine,$bad){$engine->import(Snapshot::encode($bad));},'missing hashes rejected');
+$bad=$original; $bad['sections']['extensions'][0][0]='999';
+rejects(static function()use($engine,$bad){$engine->import(Snapshot::encode($bad));},'hash tampering rejected');
+$bad=$original; unset($bad['sections']['trunks']);
+rejects(static function()use($engine,$bad){$engine->import(Snapshot::encode($bad));},'incomplete profile rejected');
+$bad=$original; $bad['sections']['framework']=[['18.0.1']]; $bad=signFixture($bad);
+rejects(static function()use($engine,$bad){$engine->import(Snapshot::encode($bad));},'unsupported version rejected');
+$bad=$original; $bad['sections']['extensions'][]=$bad['sections']['extensions'][0]; $bad=signFixture($bad);
+check($engine->validate(Snapshot::encode($bad))['status']==='review_required','duplicate identity flagged');
+$bad=$original; $bad['sections']['trunk_sequences'][0][2]=null; $bad=signFixture($bad);
+check($engine->validate(Snapshot::encode($bad))['status']==='review_required','missing trunk flagged');
+$bad=$original; $bad['sections']['trunks'][0][2]='on'; $bad=signFixture($bad);
+check($engine->plan($ref,Snapshot::encode($bad))['status']==='blocked_review_required','disabled trunk blocks plan');
+$bad=$original; $bad['sections']['pending_reload']=[['true']]; $bad=signFixture($bad);
+check($engine->plan($ref,Snapshot::encode($bad))['status']==='blocked_review_required','pending changes block plan');
+$before=$engine->import($target); $after=$before; $after['captured_at']=gmdate('Y-m-d\TH:i:s\Z');
+check($engine->verifyPreflight(Snapshot::encode($before),Snapshot::encode($after))['status']==='preflight_unchanged','fresh identical target passes pre-flight');
+$after['source']='different-host';
+check($engine->verifyPreflight(Snapshot::encode($before),Snapshot::encode($after))['status']==='preflight_changed','wrong host fails pre-flight');
+$registry=new RuleRegistry();
+rejects(static function()use($registry){$registry->query(['table'=>'users','fields'=>['password'=>'users.password'],'maximum'=>1]);},'credential column prohibited');
+rejects(static function()use($registry){$registry->query(['table'=>'users; DELETE FROM users','fields'=>['extension'=>'users.extension'],'maximum'=>1]);},'arbitrary SQL prohibited');
+$script=$engine->collectCommand('extensions');
+check(strpos($script,'ORCHESTRATOR_PAYLOAD_V2')!==false,'copyable PHP collector');
+check(strpos($script,'outbound_route_patterns')===false,'profile limits scripted queries');
+echo "$checks checks passed\n";

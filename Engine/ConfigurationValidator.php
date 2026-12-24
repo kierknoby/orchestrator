@@ -1,0 +1,68 @@
+<?php
+declare(strict_types=1);
+
+namespace FreePBX\modules\Orchestrator\Engine;
+
+final class ConfigurationValidator
+{
+    public function validate(array $snapshot): array
+    {
+        $sections=$snapshot['sections'];
+        $issues=[];
+        $add=static function(string $section,string $code,array $row,string $severity='review') use (&$issues):void {
+            $issues[]=['section'=>$section,'code'=>$code,'severity'=>$severity,'record'=>$row];
+        };
+        $identities=[
+            'extensions'=>[0],'devices'=>[0],'inbound_routes'=>[0,1],
+            'outbound_routes'=>[0],'route_sequence'=>[0],'trunks'=>[0],'trunk_sequences'=>[0,1],
+        ];
+        $indexes=[];
+        foreach ($identities as $name=>$columns) {
+            if (!isset($sections[$name])) { continue; }
+            $seen=[];
+            foreach ($sections[$name] as $row) {
+                $key=Snapshot::encode(array_map(static function(int $column)use($row){return $row[$column];},$columns));
+                // A blank inbound DID can be deliberately configured; never treat it as universally invalid.
+                if (($name!=='inbound_routes' && ($row[0]===null || $row[0]==='')) || isset($seen[$key])) {
+                    $add($name,'ambiguous_or_missing_identity',$row,'block');
+                }
+                $seen[$key]=$row;
+            }
+            $indexes[$name]=$seen;
+        }
+        if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {
+            $add('pending_reload','pending_or_unknown_apply_config',$sections['pending_reload'],'block');
+        }
+        foreach (['dial_patterns','trunk_sequences','route_sequence'] as $name) {
+            if (!isset($sections[$name])) { continue; }
+            $seen=[];
+            foreach ($sections[$name] as $row) {
+                if ($row[0]===null || ($name==='trunk_sequences' && $row[2]===null)) { $add($name,'unresolved_reference',$row,'block'); }
+                $key=Snapshot::encode($row);
+                if (isset($seen[$key])) { $add($name,'duplicate_record_review',$row); }
+                $seen[$key]=true;
+                if (isset($indexes['outbound_routes']) && !isset($indexes['outbound_routes'][Snapshot::encode([$row[0]])])) {
+                    $add($name,'missing_outbound_route',$row,'block');
+                }
+                if ($name==='trunk_sequences' && isset($indexes['trunks'])) {
+                    $trunk=$indexes['trunks'][Snapshot::encode([$row[2]])]??null;
+                    if ($trunk===null) { $add($name,'missing_trunk',$row,'block'); }
+                    elseif ($trunk[2]===null || !in_array(strtolower((string)$trunk[2]),['off','0','no','false'],true)) { $add($name,'disabled_or_unknown_trunk',$row,'block'); }
+                }
+            }
+        }
+        if (isset($sections['route_sequence'])) {
+            $positions=[];
+            foreach ($sections['route_sequence'] as $row) {
+                if (!is_string($row[1]) || !ctype_digit($row[1]) || isset($positions[$row[1]])) { $add('route_sequence','invalid_or_duplicate_position',$row,'block'); }
+                $positions[$row[1]??'']=true;
+            }
+            foreach ($sections['outbound_routes']??[] as $row) {
+                if (!isset($indexes['route_sequence'][Snapshot::encode([$row[0]])])) { $add('route_sequence','route_missing_sequence',$row,'block'); }
+            }
+        }
+        // Device-to-extension associations and technologies are observed facts. A
+        // floating device or intentionally different assignment must not be "fixed".
+        return $issues;
+    }
+}

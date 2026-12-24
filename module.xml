@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<module>
+  <rawname>orchestrator</rawname>
+  <name>Orchestrator</name>
+  <version>0.1.0</version>
+  <publisher>FreePBX UK</publisher>
+  <license>GPLv3+</license>
+  <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
+  <category>Admin</category>
+  <changelog>
+  *0.1.0 Development scaffold (unsigned)* Profile-based read-only inspection, portable snapshots, typed reconciliation plans, guarded pre-flight and proposed-outcome verification. No corrective execution.
+  </changelog>
+  <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
+  <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>
+  <depends><module>framework ge 16.0.0</module><module>core ge 16.0.0</module><version>16.0</version><phpversion>7.4.0</phpversion></depends>
+  <console><command><name>orchestrator</name></command></console>
+  <supported><version>16.0</version><version>17.0</version></supported>
+</module>

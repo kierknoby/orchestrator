@@ -1,0 +1,62 @@
+// Dependency-free JS interaction harness. Not a real browser or FreePBX GUI test.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const fixture = name => fs.readFileSync(path.join(__dirname,'fixtures',name+'.json'),'utf8');
+const element = (value='') => ({
+    value, textContent:'', dataset:{}, files:[], handlers:{},
+    addEventListener(name, callback) { this.handlers[name] = callback; },
+    focus() {}, select() { this.selected = true; },
+});
+const ids = Object.fromEntries(['orchestrator-reference','orchestrator-target','orchestrator-reference-file',
+    'orchestrator-target-file','orchestrator-command','orchestrator-copy','orchestrator-copy-status',
+    'orchestrator-file-status','orchestrator-download','orchestrator-export'].map(id=>[id,element()]));
+const ref = ids['orchestrator-reference'];
+const target = ids['orchestrator-target'];
+const refFile = ids['orchestrator-reference-file'];
+const targetFile = ids['orchestrator-target-file'];
+refFile.dataset.target='orchestrator-reference'; targetFile.dataset.target='orchestrator-target';
+ids['orchestrator-command'].value='candidate command';
+ids['orchestrator-copy'].dataset.copy='orchestrator-command';
+ids['orchestrator-export'].value=fixture('reference');
+let downloaded, blob;
+ids['orchestrator-workbench'] = {
+    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy']]; if (selector==='[data-download-command]') return []; return [ref,target]; }
+};
+const context = { document: {
+    getElementById: id=>ids[id],
+    createElement: ()=>({click(){downloaded=this.download;}}),
+}, navigator: {clipboard:{writeText: async()=>{throw new Error('no clipboard')}}},
+    URL:{createObjectURL:(b)=>(blob=b,'blob:stub'),revokeObjectURL(){}},
+    Blob, setTimeout: fn=>fn(),
+};
+vm.runInNewContext(fs.readFileSync(path.join(root,'assets/js/workbench.js'),'utf8'),context);
+const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
+(async()=>{
+    refFile.files=[file(fixture('reference'))];
+    await refFile.handlers.change();
+    assert.equal(ref.value,fixture('reference'));
+    console.log('PASS: choose reference snapshot');
+    await target.handlers.drop({preventDefault(){},dataTransfer:{files:[file(fixture('target'))]}});
+    assert.equal(target.value,fixture('target'));
+    console.log('PASS: drop target snapshot');
+    refFile.files=[file('bad')];
+    await refFile.handlers.change();
+    assert.equal(ref.value,fixture('reference'));
+    assert.match(ids['orchestrator-file-status'].textContent,/Invalid JSON/);
+    console.log('PASS: malformed snapshot leaves previous input intact');
+    refFile.files=[{size:2097153,text:async()=>{throw new Error('must not read');}}];
+    await refFile.handlers.change();
+    assert.match(ids['orchestrator-file-status'].textContent,/2 MB/);
+    console.log('PASS: oversized file rejected before read');
+    await ids['orchestrator-copy'].handlers.click();
+    assert.equal(ids['orchestrator-command'].selected,true);
+    console.log('PASS: clipboard fallback selects command');
+    ids['orchestrator-download'].handlers.click();
+    assert.equal(downloaded,'demo-reference-all-orchestrator.json');
+    assert.equal(await blob.text(),fixture('reference'));
+    console.log('PASS: snapshot export keeps exact content and source filename');
+})().catch(e=>{console.error(e);process.exitCode=1});

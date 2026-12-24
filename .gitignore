@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*.tgz
+*.sha256
+snapshots/

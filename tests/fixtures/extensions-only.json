@@ -1,0 +1,58 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profile": "extensions",
+  "source": "demo-reference",
+  "captured_at": "2026-01-01T12:00:00Z",
+  "database_family": "MariaDB",
+  "sections": {
+    "framework": [
+      [
+        "16.0.1"
+      ]
+    ],
+    "pending_reload": [
+      [
+        "false"
+      ]
+    ],
+    "extensions": [
+      [
+        "100",
+        "Example User A",
+        "",
+        "novm"
+      ],
+      [
+        "200",
+        "Example User B",
+        "",
+        "novm"
+      ]
+    ],
+    "devices": [
+      [
+        "100",
+        "pjsip",
+        "100",
+        "fixed",
+        "",
+        ""
+      ],
+      [
+        "200",
+        "pjsip",
+        "200",
+        "fixed",
+        "",
+        ""
+      ]
+    ]
+  },
+  "hashes": {
+    "framework": "d6e4add69a35ffa775293c436da1091e6c81284e5c7f2ec799757bfe4b1c07cd",
+    "pending_reload": "80ce3eefb8236c751a799284c7d4912d0e2a8f4cfc4744f36435fe6f2e8ae1b2",
+    "extensions": "5f2794a46f546c288e5a1a4684c0f0e7f46b450b5c6691d05c4f4202bf65a15e",
+    "devices": "a39d1dea70379dfef9d6860c3da9bc8eee361280ed5a4eb525db705a6a0ce616"
+  }
+}
