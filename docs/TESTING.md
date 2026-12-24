@@ -1,6 +1,6 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.9 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.10 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 

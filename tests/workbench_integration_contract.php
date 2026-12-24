@@ -116,6 +116,12 @@ try {
         && strpos($css,'#orchestrator-workbench .btn-default:focus-visible')!==false
         && strpos($css,'#orchestrator-workbench .btn-default:disabled')!==false,
         'module-scoped primary and secondary button contrast covers normal, hover, focus and disabled states');
+    contractCheck(strpos($css,'#5b2c83')===false && strpos($css,'#4b1f70')===false
+        && strpos($css,'#35144f')===false && strpos($css,'#4c286d')===false
+        && strpos($css,'#orchestrator-workbench .orchestrator-step')!==false
+        && strpos($css,'background: #2e7d32')!==false && strpos($css,'#008577')!==false
+        && strpos($css,'#00796b')!==false && strpos($css,'summary:focus-visible')!==false,
+        'workbench accents use scoped teal and green with keyboard-visible expandable sections');
     contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Alternative: generate a portable inspection script')!==false
         && strpos($html,'orchestrator-local-capture-command')!==false,'verbose script generation is secondary to local capture');
     contractCheck(strpos($html,'name="orchestrator_token" value="'.$csrf.'"')!==false,'initial render includes simulated session CSRF token');

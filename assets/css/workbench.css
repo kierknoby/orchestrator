@@ -54,7 +54,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: #5b2c83;
+    background: #2e7d32;
     color: #fff;
     font-size: 18px;
     font-weight: 700;
@@ -68,7 +68,7 @@
     margin: 0 0 20px;
     padding: 18px 20px;
     border: 1px solid #d6e5f1;
-    border-left: 4px solid #5b2c83;
+    border-left: 4px solid #008577;
     border-radius: 4px;
     background: #f5f9fc;
 }
@@ -170,8 +170,8 @@
 }
 
 #orchestrator-workbench .orchestrator-drop:focus {
-    border-color: #5b2c83;
-    box-shadow: 0 0 0 3px rgba(91, 44, 131, .13);
+    border-color: #008577;
+    box-shadow: 0 0 0 3px rgba(0, 133, 119, .2);
 }
 
 #orchestrator-workbench input[type="file"] {
@@ -186,14 +186,14 @@
 #orchestrator-workbench .btn-primary,
 #orchestrator-workbench .btn-primary:visited {
     color: #fff;
-    background-color: #4b1f70;
-    border-color: #3a1856;
+    background-color: #00796b;
+    border-color: #00574d;
 }
 
 #orchestrator-workbench .btn-primary:hover {
     color: #fff;
-    background-color: #35144f;
-    border-color: #29103d;
+    background-color: #00695c;
+    border-color: #004d43;
 }
 
 #orchestrator-workbench .btn-primary:focus,
@@ -201,9 +201,9 @@
 #orchestrator-workbench .btn-primary:active,
 #orchestrator-workbench .btn-primary.active {
     color: #fff;
-    background-color: #35144f;
-    border-color: #211032;
-    outline: 3px solid #1f5f99;
+    background-color: #00695c;
+    border-color: #004d43;
+    outline: 3px solid #1b5e20;
     outline-offset: 2px;
     box-shadow: none;
 }
@@ -238,7 +238,7 @@
     color: #111;
     background-color: #dedede;
     border-color: #333;
-    outline: 3px solid #1f5f99;
+    outline: 3px solid #1b5e20;
     outline-offset: 2px;
     box-shadow: none;
 }
@@ -267,9 +267,15 @@
 }
 
 #orchestrator-workbench .orchestrator-advanced > summary {
-    color: #4c286d;
+    color: #00695c;
     cursor: pointer;
     font-weight: 600;
+}
+
+#orchestrator-workbench .orchestrator-advanced > summary:focus-visible {
+    outline: 3px solid #1b5e20;
+    outline-offset: 3px;
+    border-radius: 2px;
 }
 
 #orchestrator-workbench .orchestrator-advanced[open] > summary {
