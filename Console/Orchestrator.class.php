@@ -14,8 +14,8 @@ class Orchestrator extends Command
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'capture | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome')
-            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture file for import, or - for stdin')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
+            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing or all','all')
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file');
@@ -34,6 +34,19 @@ class Orchestrator extends Command
             if ($action==='collect') {
                 $output->write($engine->collectCommand($profile),false,OutputInterface::OUTPUT_RAW);
                 return 0;
+            }
+            if ($action==='preflight-create') {
+                try {
+                    $plan=json_decode($this->readPlanFile($input->getArgument('reference')),true,32,JSON_THROW_ON_ERROR);
+                    if (!is_array($plan)) { throw new \InvalidArgumentException('Malformed plan.'); }
+                    $freshTarget=$engine->import($engine->capture('all'));
+                    $result=\FreePBX\modules\Orchestrator\Engine\NativeExtensionAdapter::preflight($plan,$freshTarget);
+                } catch (\Throwable $error) {
+                    $result=['status'=>'rejected_preflight','execution_enabled'=>false,
+                        'reason'=>'Plan could not be validated or a fresh local capture was unavailable.'];
+                }
+                $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
+                return ($result['status']??null)==='approval_ready'?0:1;
             }
             $mappingPath=$input->getOption('mapping');
             $mapping=$mappingPath===null?'':$this->readCapture($mappingPath);
@@ -68,6 +81,22 @@ class Orchestrator extends Command
         try {
             $data=stream_get_contents($handle,2097153);
             if ($data===false || strlen($data)>2097152) { throw new \InvalidArgumentException('Configuration capture is too large.'); }
+            return $data;
+        } finally { fclose($handle); }
+    }
+
+    private function readPlanFile(?string $file): string
+    {
+        if ($file===null || $file==='-' || !is_file($file) || is_link($file)) {
+            throw new \InvalidArgumentException('A regular local plan file is required.');
+        }
+        $handle=fopen($file,'rb');
+        if ($handle===false) { throw new \RuntimeException('Cannot open plan file.'); }
+        try {
+            $data=stream_get_contents($handle,2097153);
+            if ($data===false || $data==='' || strlen($data)>2097152) {
+                throw new \InvalidArgumentException('Plan file is empty or exceeds 2 MB.');
+            }
             return $data;
         } finally { fclose($handle); }
     }

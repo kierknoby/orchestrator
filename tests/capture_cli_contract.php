@@ -55,14 +55,23 @@ namespace {
         if (!$condition) { throw new RuntimeException('FAIL: '.$message); }
         echo "PASS: $message\n";
     }
-    function invokeCommand(string $action,string $profile='all'):array
+    function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null):array
     {
         $command=new Orchestrator();
         $configure=new ReflectionMethod($command,'configure'); $configure->setAccessible(true); $configure->invoke($command);
         $execute=new ReflectionMethod($command,'execute'); $execute->setAccessible(true);
         $output=new ContractOutput();
-        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>null,'target'=>null],['profile'=>$profile,'mapping'=>null]),$output);
+        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],['profile'=>$profile,'mapping'=>null]),$output);
         return [$status,$output->content,$command];
+    }
+    function signCapture(array $capture):array
+    {
+        foreach ($capture['sections'] as $name=>$rows) {
+            usort($rows,static function($a,$b){return strcmp(\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($a),\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($b));});
+            $capture['sections'][$name]=$rows;
+            $capture['hashes'][$name]=hash('sha256',\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($rows));
+        }
+        return $capture;
     }
 
     $temporary=sys_get_temp_dir().'/orchestrator-capture-cli-'.bin2hex(random_bytes(8));
@@ -100,6 +109,47 @@ namespace {
         [$status,$output]=invokeCommand('capture','identity');
         assertContract($status===1 && strpos($output,'output exceeds 2 MB')!==false,'collector output limit enforced');
 
+        $engine=new \FreePBX\modules\Orchestrator\Engine\OrchestrationEngine();
+        $fresh=$engine->import((string)file_get_contents(__DIR__.'/fixtures/target.json'));
+        $fresh['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z');
+        $freshPath=$temporary.'/fresh-target.json';
+        file_put_contents($freshPath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($fresh));
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshPath);
+        putenv('ORCHESTRATOR_FAKE_MODE=capture');
+        $base=$fresh; $base['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-30);
+        $reference=$base;
+        $reference['sections']['extensions'][]=['999','CLI Preflight','','novm'];
+        $reference['sections']['devices'][]=['999','pjsip','999','fixed','',''];
+        $reference=signCapture($reference); $base=signCapture($base);
+        $plan=$engine->plan(\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($reference),\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($base));
+        $planPath=$temporary.'/plan.json';
+        file_put_contents($planPath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($plan));
+        [$status,$output,$command]=invokeCommand('preflight-create','all',$planPath);
+        $approval=json_decode(trim($output),true,16,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $approval['status']==='approval_ready' && $approval['execution_enabled']===false
+            && $approval['extension']==='999','preflight-create returns approval-ready JSON after fresh engine capture');
+        assertContract(strpos($command->arguments['action'],'preflight-create')!==false,'CLI advertises preflight-create action');
+
+        $tampered=$plan; $tampered['target']='different-target';
+        $tamperedPath=$temporary.'/tampered-plan.json';
+        file_put_contents($tamperedPath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($tampered));
+        [$status,$output]=invokeCommand('preflight-create','all',$tamperedPath);
+        $rejected=json_decode(trim($output),true,16,JSON_THROW_ON_ERROR);
+        assertContract($status!==0 && $rejected['status']==='rejected_preflight' && $rejected['execution_enabled']===false,
+            'preflight-create rejects tampered sealed plan with structured non-zero result');
+
+        [$status,$output]=invokeCommand('preflight-create','all','-');
+        $rejected=json_decode(trim($output),true,16,JSON_THROW_ON_ERROR);
+        assertContract($status!==0 && $rejected['status']==='rejected_preflight',
+            'preflight-create refuses stdin or a supplied capture as the plan evidence');
+
+        putenv('ORCHESTRATOR_FAKE_MODE=failure');
+        [$status,$output]=invokeCommand('preflight-create','all',$planPath);
+        $rejected=json_decode(trim($output),true,16,JSON_THROW_ON_ERROR);
+        assertContract($status!==0 && $rejected['status']==='rejected_preflight'
+            && strpos($output,'synthetic private diagnostic')===false,
+            'preflight-create rejects unavailable fresh local capture without leaking diagnostics');
+
         $compiler=new \FreePBX\modules\Orchestrator\Engine\CommandCompiler();
         $command=$compiler->compile('identity');
         $manifest=(new \FreePBX\modules\Orchestrator\Engine\CommandCompiler())->describe('identity');
@@ -109,7 +159,7 @@ namespace {
         $tampered=$payload."\necho 'untrusted';\n";
         assertContract(hash_equals($manifest['payload_sha256'],hash('sha256',$payload."\n"))
             && !hash_equals($manifest['payload_sha256'],hash('sha256',$tampered)),'modified payload cannot match compiled checksum');
-        echo "7 CLI capture contract checks passed; fake PHP prevented collector/database execution.\n";
+        echo "12 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
     } finally {
         putenv('PATH='.$originalPath);
         putenv('ORCHESTRATOR_FAKE_CAPTURE');
