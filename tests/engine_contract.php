@@ -128,6 +128,16 @@ $bad=$original; unset($bad['hashes']);
 rejects(static function()use($engine,$bad){$engine->import(ConfigurationCapture::encode($bad));},'missing hashes rejected');
 $bad=$original; $bad['sections']['extensions'][0][0]='999';
 rejects(static function()use($engine,$bad){$engine->import(ConfigurationCapture::encode($bad));},'hash tampering rejected');
+$validCaptureJson=ConfigurationCapture::encode($original);
+$extensionRowsJson=ConfigurationCapture::encode($original['sections']['extensions']);
+$numericSectionObject='{"0":'.ConfigurationCapture::encode($original['sections']['extensions'][0]).',"1":'.ConfigurationCapture::encode($original['sections']['extensions'][1]).'}';
+$objectSectionJson=str_replace('"extensions":'.$extensionRowsJson,'"extensions":'.$numericSectionObject,$validCaptureJson);
+rejects(static function()use($engine,$objectSectionJson){$engine->import($objectSectionJson);},'numeric-keyed object cannot masquerade as section array');
+$objectRecords=[];
+foreach ($original['sections']['extensions'] as $record) { $objectRecords[]=json_encode((object)$record,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE); }
+$objectRecordRows='['.implode(',',$objectRecords).']';
+$objectRecordsJson=str_replace('"extensions":'.$extensionRowsJson,'"extensions":'.$objectRecordRows,$validCaptureJson);
+rejects(static function()use($engine,$objectRecordsJson){$engine->import($objectRecordsJson);},'numeric-keyed objects cannot masquerade as records');
 $bad=$original; unset($bad['sections']['trunks']);
 rejects(static function()use($engine,$bad){$engine->import(ConfigurationCapture::encode($bad));},'incomplete profile rejected');
 $bad=$original; $bad['sections']['framework']=[['18.0.1']]; $bad=signFixture($bad);

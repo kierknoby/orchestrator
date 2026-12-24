@@ -15,7 +15,13 @@ final class ConfigurationCapture
     public function parse(string $input): array
     {
         if (strlen($input)>CommandCompiler::MAX_BYTES) { throw new \InvalidArgumentException('Configuration capture exceeds 2 MB.'); }
-        $data=json_decode($input,true,16,JSON_THROW_ON_ERROR);
+        $decoded=json_decode($input,false,16,JSON_THROW_ON_ERROR);
+        if (!($decoded instanceof \stdClass) || !(($decoded->sections??null) instanceof \stdClass)) {
+            throw new \InvalidArgumentException('Configuration capture and sections must be JSON objects.');
+        }
+        $data=(array)$decoded;
+        $data['sections']=(array)$decoded->sections;
+        if (($decoded->hashes??null) instanceof \stdClass) { $data['hashes']=(array)$decoded->hashes; }
         if (!is_array($data) || array_diff(array_keys($data),['schema','platform','profile','source','captured_at','database_family','sections','hashes'])) {
             throw new \InvalidArgumentException('Unrecognised configuration capture fields.');
         }
