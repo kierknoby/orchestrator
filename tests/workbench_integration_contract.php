@@ -6,6 +6,20 @@ require __DIR__.'/../Engine/OrchestrationEngine.php';
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
 
+final class WorkbenchCaptureTestEngine
+{
+    private $engine;
+    private $captureJson;
+    private $fail;
+    public function __construct(string $captureJson,bool $fail=false) { $this->engine=new OrchestrationEngine(); $this->captureJson=$captureJson; $this->fail=$fail; }
+    public function capture(string $profile='all'):string
+    {
+        if ($this->fail) { throw new RuntimeException('Synthetic local capture failure.'); }
+        return $this->captureJson;
+    }
+    public function __call(string $name,array $arguments) { return $this->engine->$name(...$arguments); }
+}
+
 function contractCheck(bool $condition,string $message):void
 {
     global $checks;
@@ -46,7 +60,9 @@ function runWorkbenchWorker(string $requestPath):void
     session_start();
 
     define('FREEPBX_IS_AUTH',true);
-    $engine=new OrchestrationEngine();
+    $engine=isset($request['capture_json'])
+        ?new WorkbenchCaptureTestEngine($request['capture_json'],($request['capture_failure']??false)===true)
+        :new OrchestrationEngine();
     $_SERVER['REQUEST_METHOD']=$request['method'];
     $_POST=$request['post'];
     ob_start();
@@ -68,9 +84,9 @@ try {
     $extensionReference=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
     $csrf=str_repeat('c',64);
     $sessionId='wbcontract'.bin2hex(random_bytes(8));
-    $makeRequest=static function(string $method,array $post)use($temporaryDirectory,$csrf,$sessionId):string {
+    $makeRequest=static function(string $method,array $post,array $extras=[])use($temporaryDirectory,$csrf,$sessionId):string {
         $path=$temporaryDirectory.'/request-'.bin2hex(random_bytes(5)).'.json';
-        $request=['method'=>$method,'post'=>$post,'session_path'=>$temporaryDirectory,'session_id'=>$sessionId,'csrf'=>$csrf];
+        $request=array_merge(['method'=>$method,'post'=>$post,'session_path'=>$temporaryDirectory,'session_id'=>$sessionId,'csrf'=>$csrf],$extras);
         if (file_put_contents($path,json_encode($request,JSON_THROW_ON_ERROR))===false) { throw new RuntimeException('Unable to write isolated request data.'); }
         try { return requestWorkbench($path); }
         finally { unlink($path); }
@@ -85,8 +101,10 @@ try {
     contractCheck(strpos($html,'Capture')!==false && strpos($html,'Compare')!==false && strpos($html,'Reconcile')!==false && strpos($html,'Verify')!==false
         && strpos($html,'stage-capture')<strpos($html,'stage-compare') && strpos($html,'stage-compare')<strpos($html,'stage-reconcile') && strpos($html,'stage-reconcile')<strpos($html,'stage-verify'),
         'workbench presents Capture, Compare, Reconcile and Verify in order');
-    contractCheck(strpos($html,'fwconsole orchestrator capture --profile=all')!==false && strpos($html,'web interface does not run collectors')!==false,
-        'preferred local CLI capture is explicit and web collection stays disabled');
+    contractCheck(strpos($html,'fwconsole orchestrator capture --profile=all')!==false
+        && strpos($html,'Capture local PBX into target')!==false
+        && strpos($html,'current authenticated web process permissions')!==false,
+        'preferred local CLI and authenticated GUI capture actions are explicit');
     contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Alternative: generate a portable inspection script')!==false
         && strpos($html,'orchestrator-local-capture-command')!==false,'verbose script generation is secondary to local capture');
     contractCheck(strpos($html,'name="orchestrator_token" value="'.$csrf.'"')!==false,'initial render includes simulated session CSRF token');
@@ -109,6 +127,29 @@ try {
     contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Inspect typed plan and checksums')!==false
         && strpos($html,'<details class="orchestrator-advanced"><summary>Inspect raw evidence and action candidates')!==false,
         'plan commands, checksums and raw evidence are expandable');
+
+    $existingTarget=$target;
+    $html=$makeRequest('POST',$post('capture_target',$csrf,$reference,$existingTarget),['capture_json'=>$extensionReference]);
+    contractCheck(strpos($html,'Local read-only capture completed.')!==false
+        && strpos($html,'name="reference" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($reference,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false,
+        'successful local capture preserves imported reference');
+    contractCheck(strpos($html,'name="target" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($extensionReference,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false
+        && strpos($html,'Download validated capture (.json)')!==false,'successful local capture populates target and offers download');
+
+    $html=$makeRequest('POST',$post('capture_target',$csrf,$reference,$existingTarget),['capture_json'=>$extensionReference,'capture_failure'=>true]);
+    contractCheck(strpos($html,'Synthetic local capture failure.')!==false
+        && strpos($html,'name="target" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file">'.htmlspecialchars($existingTarget,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'))!==false
+        && strpos($html,'Download validated capture (.json)')===false,'capture failure preserves existing target and does not offer a partial download');
+
+    $invalidProfile=$post('capture_target',$csrf,$reference,$existingTarget);
+    $invalidProfile['collector_profile']='unregistered';
+    $html=$makeRequest('POST',$invalidProfile,['capture_json'=>$extensionReference]);
+    contractCheck(strpos($html,'Unknown inspection profile.')!==false && strpos($html,'Download validated capture (.json)')===false,
+        'local capture rejects an unregistered profile before collector invocation');
+
+    $html=$makeRequest('POST',$post('capture_target','invalid-token',$reference,$existingTarget),['capture_json'=>$extensionReference]);
+    contractCheck(strpos($html,'Invalid request token.')!==false && strpos($html,'Download validated capture (.json)')===false,
+        'local capture requires the existing valid CSRF token');
 
     $unsafe=signCapture(json_decode($reference,true,16,JSON_THROW_ON_ERROR));
     $unsafe['sections']['extensions'][0][1]='<script>alert(1)</script>';

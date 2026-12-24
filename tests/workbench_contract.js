@@ -14,6 +14,8 @@ const element = (value='') => ({
 const ids = Object.fromEntries(['orchestrator-reference','orchestrator-target','orchestrator-reference-file',
     'orchestrator-target-file','orchestrator-command','orchestrator-copy','orchestrator-copy-status',
     'orchestrator-file-status','orchestrator-download','orchestrator-export','orchestrator-local-capture-command','orchestrator-profile'].map(id=>[id,element()]));
+const captureAction=element();
+captureAction.value='capture_target';
 const ref = ids['orchestrator-reference'];
 const target = ids['orchestrator-target'];
 const refFile = ids['orchestrator-reference-file'];
@@ -29,7 +31,7 @@ ids['orchestrator-copy'].dataset.copy='orchestrator-command';
 ids['orchestrator-export'].value=fixture('reference');
 let downloaded, blob;
 ids['orchestrator-workbench'] = {
-    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy'],localCopy]; if (selector==='[data-download-command]') return []; if (selector==='.orchestrator-drop') return [ref,target]; return []; }
+    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy'],localCopy]; if (selector==='[data-download-command]') return []; if (selector==='.orchestrator-drop') return [ref,target]; if (selector==='button[name="orchestrator_action"][value="capture_target"]') return [captureAction]; return []; }
 };
 const context = { document: {
     getElementById: id=>ids[id],
@@ -71,6 +73,8 @@ const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
     ids['orchestrator-profile'].handlers.change();
     assert.equal(ids['orchestrator-local-capture-command'].value,'fwconsole orchestrator capture --profile=extensions');
     console.log('PASS: local capture command follows selected profile');
+    assert.equal(captureAction.value,'capture_target');
+    console.log('PASS: Capture local PBX is submitted as a named workbench action');
     ids['orchestrator-download'].handlers.click();
     assert.equal(downloaded,'demo-reference-all-orchestrator.json');
     assert.equal(await blob.text(),fixture('reference'));

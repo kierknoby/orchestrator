@@ -7,7 +7,7 @@ use FreePBX\modules\Orchestrator\Engine\CommandCompiler;
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 $escape=static function(string $value):string { return htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); };
 $reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping='';
-$result=null; $error=''; $export=''; $profile='all';
+$result=null; $error=''; $export=''; $notice=''; $profile='all';
 if (session_status()!==PHP_SESSION_ACTIVE) { http_response_code(403); exit('Authenticated administration session required.'); }
 if (!isset($_SESSION['orchestrator_csrf'])) { $_SESSION['orchestrator_csrf']=bin2hex(random_bytes(32)); }
 $csrf=$_SESSION['orchestrator_csrf'];
@@ -26,6 +26,11 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
         if (!is_string($mapping) || strlen($mapping)>65536) { $mapping=''; throw new InvalidArgumentException('Role mapping exceeds 64 KB.'); }
         switch ($_POST['orchestrator_action']) {
             case 'generate': break;
+            case 'capture_target':
+              $target=$engine->capture($profile);
+              $export=$target;
+              $notice='Local read-only capture completed. The target field was updated; the reference capture was preserved.';
+              break;
             case 'validate_reference': $result=$engine->validate($reference); $export=ConfigurationCapture::encode($engine->import($reference)); break;
             case 'validate_target': $result=$engine->validate($target); $export=ConfigurationCapture::encode($engine->import($target)); break;
             case 'export_reference': $export=ConfigurationCapture::encode($engine->exportSubset($reference,$profile)); break;
@@ -44,7 +49,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.2 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.3 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -55,7 +60,7 @@ $manifest=$engine->collectManifest($profile);
         <div class="panel-body">
           <div class="orchestrator-local-capture">
             <h3>Preferred: capture locally with fwconsole</h3>
-            <p>Run this verified read-only command on each PBX. Paste or drop each resulting JSON capture into its matching panel below. The web interface does not run collectors.</p>
+            <p>Use this verified read-only command for local capture, or use the target-panel action below to capture through this authenticated workbench.</p>
             <div class="input-group orchestrator-cli-command"><textarea class="form-control" rows="1" id="orchestrator-local-capture-command" data-command-prefix="fwconsole orchestrator capture --profile=" readonly spellcheck="false">fwconsole orchestrator capture --profile=<?= $escape($profile) ?></textarea><span class="input-group-btn"><button class="btn btn-default" type="button" data-copy="orchestrator-local-capture-command">Copy command</button></span></div>
             <span id="orchestrator-copy-status" class="help-block" aria-live="polite"></span>
           </div>
@@ -81,6 +86,10 @@ $manifest=$engine->collectManifest($profile);
             <div class="col-md-6"><div class="panel panel-info orchestrator-capture-panel">
               <div class="panel-heading"><strong><?= ucfirst($role) ?> PBX</strong><span class="orchestrator-capture-hint"><?= $role==='reference'?'Desired / source configuration':'Current / receiving configuration' ?></span></div>
               <div class="panel-body">
+                  <?php if ($role==='target'): ?>
+                    <button class="btn btn-primary" type="submit" name="orchestrator_action" value="capture_target">Capture local PBX into target</button>
+                    <p class="help-block">Runs the bounded read-only collector under the current authenticated web process permissions. No sudo or privilege escalation is used.</p>
+                  <?php endif; ?>
                 <label for="orchestrator-<?= $role ?>"><?= ucfirst($role) ?> capture JSON</label>
                 <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file"><?= $escape($value) ?></textarea>
                 <label for="orchestrator-<?= $role ?>-file">Or choose a JSON capture file</label>
@@ -132,6 +141,7 @@ $manifest=$engine->collectManifest($profile);
         </div></div>
       </section>
     </form>
+    <?php if ($notice!==''): ?><div class="alert alert-success" role="status"><?= $escape($notice) ?></div><?php endif; ?>
     <?php if ($error!==''): ?><div class="alert alert-danger" role="alert"><?= $escape($error) ?></div><?php endif; ?>
     <?php if (is_array($result)): ?>
       <section class="panel panel-info orchestrator-result" id="orchestrator-sections"><div class="panel-heading"><h2>Result</h2></div><div class="panel-body">
