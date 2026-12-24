@@ -1,23 +1,28 @@
-# Verification status — revision 2
+# Verification status
 
-The unsigned source was developed in an isolated computer without a working PHP executable, FreePBX installation, MariaDB or Chromium binary. It has not been installed or run against any PBX. Package installation and real browser launch were unavailable.
+Orchestrator is an experimental 0.1.0 module developed by FreePBX UK. The checks below cover source-level contracts only; they do not establish FreePBX integration or live PBX behavior.
 
-## Executed
+## Passed locally
 
-- Six Python static registry/fixture checks: allowlisted columns, profile manifests, independently recomputed hashes of synthetic fixtures, dual-platform development metadata, checks against selected PHP 8-only syntax, and collector guard/limit markers. These are **not** a PHP execution test.
-- Three shell-wrapper tests using a fake PHP executable: success path checks payload integrity before lint/execution and removes its owned temp file; corrupted payload never invokes PHP; failed lint prevents execution. These check real shell control flow, not PHP syntax.
-- Six dependency-free Node mocked DOM interaction tests: snapshot file selection, drag-and-drop, malformed input preservation, oversized file rejection before read, clipboard fallback, download content and filename. These are **not** a real browser or FreePBX GUI test.
-- JavaScript syntax check and XML parser check passed.
+- All 19 PHP files passed `php -l` on PHP 8.4.29.
+- 37 PHP engine contract checks passed, covering snapshot validation and hashing, comparisons and mappings, read-only plans and pre-flight guards, outcome verification, dependency handling, and query restrictions.
+- Six Python registry/fixture contract checks passed.
+- Three shell-wrapper contract tests passed using a fake PHP executable. They check wrapper control flow and do not execute or validate the PHP collector.
+- Six Node mocked-DOM workbench contract checks passed. They do not constitute a real browser or FreePBX GUI test.
 
-## Supplied; not executed here
+**Total: 52 passing contract checks**, plus successful PHP lint of all 19 PHP files. These results were obtained locally; PHP 7.4 compatibility has not been runtime-tested.
 
-- PHP engine contracts for deterministic snapshots, cross-version comparison, explicit trunk roles, raw target hash preservation, missing/target-only resources, dependencies and cycle rejection, typed PJSIP provisioning draft, plan checksums, selected-profile export and imports, corrupt/missing hashes, unsupported version, duplicate identities, disabled trunk and pending changes, fresh target guards, projected expected-state verification preserving target-only resources, unintended deletion detection, credential-column and arbitrary-SQL rejection.
-- Native PHP CLI collector test against isolated DB fixtures; confirm PDO/MySQL client behaviour, access and transactions. No claim of actual live supporter status.
-- Browser test using synthetic markup and Playwright. Run with an installed matching Chromium; then separately exercise the actual FreePBX admin layout. The static browser fixture is not equivalent to real module integration.
+## Not verified
+
+- Installation, module loading, Admin routes, session/access behavior and CLI discovery on FreePBX/PBXact 16 or 17.
+- Compatibility on PHP 7.4 or PHP 8.2, despite those being intended platform targets.
+- Native PHP collector behavior against MariaDB/MySQL, including PDO behavior, grants, transactions, schema compatibility, timeouts and read-only enforcement on a live PBX.
+- Real PBX configuration behavior, call-flow outcomes, or any production readiness.
+- Playwright browser checks in `tests/test_workbench.py`; the Playwright dependency and browser were unavailable. The passing Node tests use mocked DOM behavior and are not a substitute.
 
 ## First real GUI/CLI acceptance
 
-1. Validate syntax with PHP 7.4 and 8.2; run engine contracts. On a disposable FreePBX 16 and 17, verify module load, Admin menu, direct-access guard, session and CLI command discovery.
+1. Validate syntax with PHP 7.4 and 8.2; run engine contracts. On disposable FreePBX 16 and 17 systems, verify module load, Admin menu, direct-access guard, session and CLI command discovery.
 2. Use synthetic bundled fixtures before any local collection. Validate both snapshots, export only extensions, re-import, compare, reconcile, confirm target-only data is preserved, inspect/download typed plan and guarded command. Compare the CLI results.
 3. Test explicit trunk role mappings, duplicate/unknown mappings, input/output limits, corrupt JSON and hashes, unknown schema/versions, expired/changed target and unauthorized direct access. Ensure no background tasks, network connections, writes or Apply Config operations arise.
 4. Review and run the collector only on isolated PBXs using a test account. Confirm all queries and schema, PHP 7.4/8.2 behaviour, legacy restricted-account fallback, non-transactional table refusal, timeouts, complete section hashes, guard mismatch and no leaked credential values. Recheck that captured snapshots contain synthetic data only when creating repository fixtures.

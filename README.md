@@ -1,6 +1,6 @@
-# Orchestrator 0.1.0 — Development scaffold, revision 2
+# Orchestrator 0.1.0
 
-Orchestrator is an administrator's toolkit for **engineer-led PBX configuration orchestration**. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
+Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
 One shared engine serves **Admin > Orchestrator** and `fwconsole orchestrator`. There is no remote agent, AI dependency, background service or automatic change to a PBX.
 
@@ -8,9 +8,9 @@ Copyright © 2026 20 Telecom Ltd (trading as FreePBX UK). GPL-3.0-or-later. Free
 
 ## Status
 
-**Unsigned development source only; not for production.** The development targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). The common collector definitions have been compared with the public Core and Framework schemas for both major versions. Actual installation, runtime and legacy database compatibility have not yet been verified on isolated PBXs. Unsupported or non-transactional schemas fail closed.
+**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). Contract checks and PHP lint have passed on PHP 8.4.29, but FreePBX 16/17 integration, PHP 7.4 runtime compatibility, installation and live database behavior have not been verified. Unsupported or non-transactional schemas fail closed.
 
-The source targets PHP 7.4 syntax. Revision 2 replaces the earlier Python-only candidate collector with a PHP CLI collector and a declarative, allowlisted command compiler. Snapshot schema 2 supersedes the initial unverified schema 1; recapture older development snapshots instead of silently converting them.
+The source targets PHP 7.4 syntax. Portable snapshots use schema version 2.
 
 ## Guided workflow
 
@@ -19,7 +19,7 @@ The source targets PHP 7.4 syntax. Revision 2 replaces the earlier Python-only c
 3. Validate the reference snapshot and target snapshot. Paste JSON, choose a file or drop a .json snapshot in either field. Download a validated snapshot or export a smaller profile, e.g. extensions and devices, for another PBX. Files are locally read into the browser fields; the server processes contents only when submitted.
 4. Select **Prepare reconciliation plan**. Orchestrator identifies create/update candidates, preserves target-only resources, models dependencies, and generates a target-bound pre-flight command. Explicit trunk role mappings can account for intentional name differences. A typed plan can be downloaded and checksum-verified.
 5. Run the guarded pre-flight on the target; import its fresh output. If a captured field, profile, host or expected hash changes, discard the plan and reconcile again. A completed pre-flight does not authorise any write.
-6. Corrective execution is deliberately disabled in this revision. Version-specific repair adapters, backup/rollback, exact target-state checks and independent approval must be implemented and tested first. **Apply Config** remains an explicit engineer decision. Re-collect and use the saved plan to verify the proposed outcome. This is different from cloning the reference: it also checks that the expected target-only resources were preserved. Pending Apply Config is reported separately.
+6. Corrective execution is deliberately disabled. Version-specific repair adapters, backup/rollback, exact target-state checks and independent approval must be implemented and tested first. **Apply Config** remains an explicit engineer decision. Re-collect and use the saved plan to verify the proposed outcome. This is different from cloning the reference: it also checks that the expected target-only resources were preserved. Pending Apply Config is reported separately.
 
 ## Why portable snapshots?
 
@@ -71,6 +71,6 @@ node --check assets/js/workbench.js
 python3 tests/test_workbench.py
 ```
 
-The PHP and browser integration checks are supplied but have not run in the current environment. See [verification status](docs/TESTING.md), [architecture](docs/ARCHITECTURE.md), [development roadmap](docs/ROADMAP.md) and [platform review](docs/COMPATIBILITY.md).
+See [verification status](docs/TESTING.md), [architecture](docs/ARCHITECTURE.md), [development roadmap](docs/ROADMAP.md) and [platform review](docs/COMPATIBILITY.md).
 
 No source-control, signing or production actions were performed.
