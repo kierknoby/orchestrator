@@ -55,6 +55,48 @@ check(count($plan['candidates'])===2 && count($plan['preserve'])===2,'typed exte
 check($plan['commands']===[] && $plan['preflight']['guarded'],'review-only plan, guarded read-only pre-flight');
 check($plan['candidates'][0]['resource']==='extensions' && $plan['candidates'][1]['depends_on']===[$plan['candidates'][0]['id']],'extension precedes attached device');
 check($plan['candidates'][0]['provisioning_draft']['kind']==='create_pjsip_extension','typed extension provisioning draft');
+$missingDeviceReference=$original;
+$missingDeviceReference['sections']['devices'][]=['999','pjsip','999','fixed','',''];
+$missingDeviceReference=signFixture($missingDeviceReference);
+$missingDevicePlan=$engine->plan(ConfigurationCapture::encode($missingDeviceReference),$target);
+$missingDeviceDiagnostic=false;
+foreach ($missingDevicePlan['projection_issues'] as $issue) {
+    if ($issue['code']==='missing_required_extension' && strpos($issue['message'],'Fixed device requires extension 999')!==false) { $missingDeviceDiagnostic=true; }
+}
+check($missingDevicePlan['status']==='blocked_review_required' && $missingDeviceDiagnostic,'fixed device without target or planned extension blocks with diagnostic');
+$plannedDeviceReference=$missingDeviceReference;
+$plannedDeviceReference['sections']['extensions'][]=['999','Planned Device User','','novm'];
+$plannedDeviceReference=signFixture($plannedDeviceReference);
+$plannedDevicePlan=$engine->plan(ConfigurationCapture::encode($plannedDeviceReference),$target);
+$plannedExtensionCandidate=null; $plannedDeviceCandidate=null;
+foreach ($plannedDevicePlan['candidates'] as $candidate) {
+    if ($candidate['resource']==='extensions' && $candidate['identity']===['999']) { $plannedExtensionCandidate=$candidate; }
+    if ($candidate['resource']==='devices' && $candidate['identity']===['999']) { $plannedDeviceCandidate=$candidate; }
+}
+check($plannedDevicePlan['status']==='review_only' && $plannedExtensionCandidate!==null && $plannedDeviceCandidate!==null
+    && $plannedDeviceCandidate['depends_on']===[$plannedExtensionCandidate['id']],'fixed device dependency resolves to planned extension candidate');
+$targetWithExtension=$engine->import($target);
+$targetWithExtension['sections']['extensions'][]=['999','Existing Target User','','novm'];
+$targetWithExtension=signFixture($targetWithExtension);
+$existingExtensionDevicePlan=$engine->plan(ConfigurationCapture::encode($missingDeviceReference),ConfigurationCapture::encode($targetWithExtension));
+check($existingExtensionDevicePlan['status']==='review_only','fixed device dependency resolves to existing target extension');
+$floatingDeviceReference=$original;
+$floatingDeviceReference['sections']['devices'][]=['999','pjsip','none','fixed','',''];
+$floatingDeviceReference=signFixture($floatingDeviceReference);
+check($engine->plan(ConfigurationCapture::encode($floatingDeviceReference),$target)['status']==='review_only','floating device does not require extension dependency');
+$missingRouteReference=$original;
+$missingRouteReference['sections']['inbound_routes'][]=['5550199','','from-did-direct,999,1','Missing extension test'];
+$missingRouteReference=signFixture($missingRouteReference);
+$missingRoutePlan=$engine->plan(ConfigurationCapture::encode($missingRouteReference),$target);
+$missingRouteDiagnostic=false;
+foreach ($missingRoutePlan['projection_issues'] as $issue) {
+    if ($issue['code']==='missing_required_extension' && strpos($issue['message'],'Inbound route requires extension 999')!==false) { $missingRouteDiagnostic=true; }
+}
+check($missingRoutePlan['status']==='blocked_review_required' && $missingRouteDiagnostic,'inbound route to absent extension blocks with diagnostic');
+$opaqueRouteReference=$original;
+$opaqueRouteReference['sections']['inbound_routes'][]=['5550199','','custom-destination,opaque-value,1','Opaque destination test'];
+$opaqueRouteReference=signFixture($opaqueRouteReference);
+check($engine->plan(ConfigurationCapture::encode($opaqueRouteReference),$target)['status']==='review_only','opaque inbound destination is not interpreted as extension dependency');
 check(PlanManifest::verify($plan),'plan integrity verification');
 $proposed=$engine->import($target);
 $proposed['sections']['extensions'][]=['200','Example User B','','novm'];

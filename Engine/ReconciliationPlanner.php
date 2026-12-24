@@ -67,10 +67,16 @@ final class ReconciliationPlanner
         foreach ($candidates as $candidate) {
             $lookup[$candidate['resource']][ConfigurationCapture::encode($candidate['identity'])]=$candidate['id'];
         }
+        $targetExtensions=[];
+        foreach ($rawTarget['sections']['extensions']??[] as $extension) {
+            $targetExtensions[ConfigurationCapture::encode([$extension[0]])]=true;
+        }
+        $dependencyIssues=[];
         foreach ($candidates as &$candidate) {
             $row=$candidate['desired']; $resource=$candidate['resource'];
             $requirements=[];
-            if ($resource==='devices' && $row[2]!==null && $row[2]!=='none') {
+            if ($resource==='devices' && strtolower((string)($row[3]??''))==='fixed'
+                && $row[2]!==null && $row[2]!=='' && strtolower((string)$row[2])!=='none') {
                 $requirements[]=['extensions',[$row[2]]];
             }
             if (in_array($resource,['route_sequence','dial_patterns','trunk_sequences'],true)) {
@@ -81,8 +87,19 @@ final class ReconciliationPlanner
                 $requirements[]=['extensions',[$match[1]]];
             }
             foreach ($requirements as $requirement) {
-                $dependency=$lookup[$requirement[0]][ConfigurationCapture::encode($requirement[1])]??null;
+                $dependencyKey=ConfigurationCapture::encode($requirement[1]);
+                $dependency=$lookup[$requirement[0]][$dependencyKey]??null;
                 if ($dependency!==null) { $candidate['depends_on'][]=$dependency; }
+                if ($requirement[0]==='extensions' && !isset($targetExtensions[$dependencyKey]) && $dependency===null) {
+                    $blocked=true;
+                    $dependencyIssues[]=[
+                        'section'=>$resource,
+                        'code'=>'missing_required_extension',
+                        'severity'=>'block',
+                        'message'=>($resource==='devices'?'Fixed device':'Inbound route')." requires extension ".$requirement[1][0].", which is absent from the target and reconciliation plan.",
+                        'record'=>$row,
+                    ];
+                }
             }
             $candidate['depends_on']=array_values(array_unique($candidate['depends_on']));
             if ($resource==='extensions' && $candidate['operation']==='create_candidate' && preg_match('/^[0-9]{1,20}$/D',(string)$row[0])) {
@@ -100,7 +117,7 @@ final class ReconciliationPlanner
         }
         unset($candidate);
         $candidates=OperationGraph::order($candidates);
-        $projection=null; $projectionIssues=[];
+        $projection=null; $projectionIssues=$dependencyIssues;
         if (!$blocked) {
             try {
                 $projection=ExpectedState::project($rawTarget,$candidates,$policy['roles']);
