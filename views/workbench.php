@@ -73,7 +73,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.8 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.9 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>

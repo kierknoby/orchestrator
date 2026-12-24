@@ -55,13 +55,13 @@ namespace {
         if (!$condition) { throw new RuntimeException('FAIL: '.$message); }
         echo "PASS: $message\n";
     }
-    function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null):array
+    function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null,?string $extension=null):array
     {
         $command=new Orchestrator();
         $configure=new ReflectionMethod($command,'configure'); $configure->setAccessible(true); $configure->invoke($command);
         $execute=new ReflectionMethod($command,'execute'); $execute->setAccessible(true);
         $output=new ContractOutput();
-        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],['profile'=>$profile,'mapping'=>null]),$output);
+        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],['profile'=>$profile,'mapping'=>null,'extension'=>$extension]),$output);
         return [$status,$output->content,$command];
     }
     function signCapture(array $capture):array
@@ -150,6 +150,50 @@ namespace {
             && strpos($output,'synthetic private diagnostic')===false,
             'preflight-create rejects unavailable fresh local capture without leaking diagnostics');
 
+        $pairTarget=$engine->import((string)file_get_contents(__DIR__.'/fixtures/target.json'));
+        $pairReference=$pairTarget;
+        $pairReference['sections']['extensions'][]=['999','Selected CLI User','','novm'];
+        $pairReference['sections']['devices'][]=['999','pjsip','999','fixed','',''];
+        $pairReference['sections']['extensions'][]=['888','Deferred CLI User','','novm'];
+        $pairReference['sections']['devices'][]=['888','pjsip','888','fixed','',''];
+        $pairTarget['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-30);
+        $pairReference['captured_at']=$pairTarget['captured_at'];
+        $pairTarget=signCapture($pairTarget); $pairReference=signCapture($pairReference);
+        $pairReferencePath=$temporary.'/pair-reference.json'; $pairTargetPath=$temporary.'/pair-target.json';
+        file_put_contents($pairReferencePath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($pairReference));
+        file_put_contents($pairTargetPath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($pairTarget));
+        [$normalStatus,$normalOutput]=invokeCommand('reconcile','all',$pairReferencePath,$pairTargetPath);
+        $normalPlan=json_decode(trim($normalOutput),true,20,JSON_THROW_ON_ERROR);
+        assertContract($normalStatus===2 && count($normalPlan['candidates'])===4 && !isset($normalPlan['deferred_operations']),
+            'reconcile without --extension preserves normal full-plan behavior');
+        [$status,$output,$command]=invokeCommand('reconcile','all',$pairReferencePath,$pairTargetPath,'999');
+        $isolated=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===2 && count($isolated['candidates'])===2 && count($isolated['deferred_operations'])===2
+            && $isolated['status']==='review_only','reconcile --extension isolates one operation pair and identifies deferred operations');
+        $originalPlan=$engine->plan(\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($pairReference),\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($pairTarget));
+        assertContract($isolated['target_precondition']===$originalPlan['target_precondition']
+            && $isolated['preflight']===$originalPlan['preflight']
+            && \FreePBX\modules\Orchestrator\Engine\PlanManifest::verify($isolated),'isolated plan retains complete target guards and is resealed');
+        $selectedHashes=$isolated['expected_configuration_hashes'];
+        $fullHashes=$isolated['target_precondition']['hashes'];
+        assertContract($selectedHashes['extensions']!==$fullHashes['extensions'] && $selectedHashes['devices']!==$fullHashes['devices']
+            && $selectedHashes['trunks']===$fullHashes['trunks'],'expected hashes reflect only selected pair against target state');
+        assertContract(array_key_exists('extension',$command->options),'CLI exposes optional extension selector');
+
+        [$status,$output]=invokeCommand('reconcile','all',$pairReferencePath,$pairTargetPath,'100');
+        assertContract($status===1 && strpos($output,'missing or ambiguous')!==false,
+            'reconcile --extension rejects selections without a unique missing pair');
+
+        $unsupportedReference=$pairTarget;
+        $unsupportedReference['sections']['extensions'][]=['777','Unsupported CLI User','','novm'];
+        $unsupportedReference['sections']['devices'][]=['777','chan_sip','777','fixed','',''];
+        $unsupportedReference=signCapture($unsupportedReference);
+        $unsupportedPath=$temporary.'/unsupported-reference.json';
+        file_put_contents($unsupportedPath,\FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode($unsupportedReference));
+        [$status,$output]=invokeCommand('reconcile','all',$unsupportedPath,$pairTargetPath,'777');
+        assertContract($status!==0,
+            'reconcile --extension rejects unsupported device technology');
+
         $compiler=new \FreePBX\modules\Orchestrator\Engine\CommandCompiler();
         $command=$compiler->compile('identity');
         $manifest=(new \FreePBX\modules\Orchestrator\Engine\CommandCompiler())->describe('identity');
@@ -159,7 +203,7 @@ namespace {
         $tampered=$payload."\necho 'untrusted';\n";
         assertContract(hash_equals($manifest['payload_sha256'],hash('sha256',$payload."\n"))
             && !hash_equals($manifest['payload_sha256'],hash('sha256',$tampered)),'modified payload cannot match compiled checksum');
-        echo "12 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
+        echo "19 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
     } finally {
         putenv('PATH='.$originalPath);
         putenv('ORCHESTRATOR_FAKE_CAPTURE');

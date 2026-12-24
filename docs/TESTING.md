@@ -1,10 +1,10 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.8 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.9 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 
-- The CLI contract passes 12 checks, including `preflight-create` acceptance/rejection, bounded plan input and required fresh local capture. A fake PHP executable provides only synthetic capture data; no real collector or PBX is contacted.
+- The CLI contract passes 17 checks, including `preflight-create` and `reconcile --extension` acceptance/rejection, pair-only expected-hash projection, preserved target guards, resealing, and deferred operation reporting. A fake PHP executable provides only synthetic capture data; no real collector or PBX is contacted.
 - The engine contract passes 68 checks, command-generation contract passes 32 checks, and the 0.1.5 workbench integration contract passes 38 checks, covering capture feedback/download, reference import guidance, missing/malformed reference and target data for Compare and Reconcile, and input retention. Tests use synthetic captures and a fake engine; they do not run the collector or connect to a PBX database.
 - The native extension adapter contract uses mocked Core methods and synthetic sealed plans/captures. It covers create behavior, identity conflicts, Core validation/import failures, secret non-disclosure, post-operation verification, approval-ready preflight and rejection of stale/drifted targets, target identity changes, pending Apply Config, blocked/extra plans, dependency errors and modified expected outcomes. It performs no real import, Core call for preflight, or PBX contact.
 - Modified engine, CLI command and contract test pass `php -l` in the current development environment (PHP 8.4.29).

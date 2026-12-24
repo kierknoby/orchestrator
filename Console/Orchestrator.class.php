@@ -18,7 +18,8 @@ class Orchestrator extends Command
             ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing or all','all')
-            ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file');
+            ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file')
+            ->addOption('extension',null,InputOption::VALUE_REQUIRED,'Isolate one missing fixed PJSIP extension and its required device (reconcile only)');
     }
 
     protected function execute(InputInterface $input,OutputInterface $output): int
@@ -27,6 +28,10 @@ class Orchestrator extends Command
         try {
             $action=$input->getArgument('action');
             $profile=(string)$input->getOption('profile');
+            $extensionOption=$input->getOption('extension');
+            if ($extensionOption!==null && $action!=='reconcile') {
+                throw new \InvalidArgumentException('--extension is supported only with reconcile.');
+            }
             if ($action==='capture') {
                 $output->writeln($engine->capture($profile),OutputInterface::OUTPUT_RAW);
                 return 0;
@@ -60,7 +65,14 @@ class Orchestrator extends Command
                     case 'compare':
                     case 'verify': $result=$engine->compare($ref,$this->readCapture($input->getArgument('target')),$mapping); break;
                     case 'reconcile':
-                    case 'plan': $result=$engine->plan($ref,$this->readCapture($input->getArgument('target')),$mapping); break;
+                    case 'plan':
+                        $targetInput=$this->readCapture($input->getArgument('target'));
+                        $result=$engine->plan($ref,$targetInput,$mapping);
+                        if ($extensionOption!==null && $action==='reconcile') {
+                            $targetCapture=$engine->import($targetInput);
+                            $result=\FreePBX\modules\Orchestrator\Engine\NativeExtensionAdapter::isolateCreatePlan($result,$targetCapture,(string)$extensionOption);
+                        }
+                        break;
                     case 'verify-preflight': $result=$engine->verifyPreflight($ref,$this->readCapture($input->getArgument('target'))); break;
                     case 'verify-outcome': $result=$engine->verifyOutcome($ref,$this->readCapture($input->getArgument('target'))); break;
                     default: throw new \InvalidArgumentException('Unknown operation.');

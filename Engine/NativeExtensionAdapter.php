@@ -150,6 +150,94 @@ final class NativeExtensionAdapter
         return $values===[] || array_keys($values)===range(0,count($values)-1);
     }
 
+    /** Build a sealed, non-executable review plan for one supported create pair. */
+    public static function isolateCreatePlan(array $plan,array $rawTarget,string $extension): array
+    {
+        if (!preg_match('/^[0-9]{1,20}$/D',$extension) || $extension==='0'
+            || !PlanManifest::verify($plan) || ($plan['status']??null)!=='review_only'
+            || ($plan['commands']??null)!==[] || !is_array($plan['candidates']??null)
+            || !is_array($plan['target_precondition']??null) || !is_array($plan['validation_issues']??null)) {
+            throw new \InvalidArgumentException('Cannot isolate a malformed, unsealed, or executable reconciliation plan.');
+        }
+        foreach ($plan['validation_issues'] as $issue) {
+            if (is_array($issue) && ($issue['severity']??null)==='block') {
+                throw new \InvalidArgumentException('Blocking configuration validation prevents operation isolation.');
+            }
+        }
+        if (($plan['target']??null)!==($rawTarget['source']??null)
+            || ($plan['target_precondition']['profile']??null)!==($rawTarget['profile']??null)
+            || ($plan['target_precondition']['captured_at']??null)!==($rawTarget['captured_at']??null)
+            || ($plan['target_precondition']['hashes']??null)!==($rawTarget['hashes']??null)) {
+            throw new \InvalidArgumentException('Reconciliation target does not match the sealed plan guards.');
+        }
+        foreach (['extensions','devices','pending_reload'] as $required) {
+            if (!isset($rawTarget['sections'][$required])) {
+                throw new \InvalidArgumentException('Target capture lacks required extension-pair evidence.');
+            }
+        }
+
+        $extensionMatches=[]; $deviceMatches=[];
+        foreach ($plan['candidates'] as $candidate) {
+            if (!is_array($candidate)) { throw new \InvalidArgumentException('Malformed candidate in reconciliation plan.'); }
+            $identity=$candidate['identity']??null;
+            if (!is_array($identity) || !self::isList($identity) || count($identity)!==1
+                || !is_string($identity[0]) || $identity[0]!==$extension) { continue; }
+            if (($candidate['resource']??null)==='extensions') { $extensionMatches[]=$candidate; }
+            if (($candidate['resource']??null)==='devices') { $deviceMatches[]=$candidate; }
+        }
+        if (count($extensionMatches)!==1 || count($deviceMatches)!==1) {
+            throw new \InvalidArgumentException('Selection is missing or ambiguous; exactly one extension and device candidate are required.');
+        }
+        $extensionCandidate=$extensionMatches[0]; $deviceCandidate=$deviceMatches[0];
+        if (!self::isCreateCandidate($extensionCandidate) || !self::isCreateCandidate($deviceCandidate)
+            || !array_key_exists('expected_target',$extensionCandidate) || $extensionCandidate['expected_target']!==null
+            || !array_key_exists('expected_target',$deviceCandidate) || $deviceCandidate['expected_target']!==null
+            || ($extensionCandidate['depends_on']??null)!==[]
+            || ($deviceCandidate['depends_on']??null)!==[$extensionCandidate['id']??null]
+            || !isset($extensionCandidate['desired'],$deviceCandidate['desired'])
+            || !is_array($extensionCandidate['desired']) || !is_array($deviceCandidate['desired'])
+            || !self::isList($extensionCandidate['desired']) || !self::isList($deviceCandidate['desired'])
+            || ($extensionCandidate['desired'][0]??null)!==$extension
+            || ($deviceCandidate['desired'][0]??null)!==$extension || ($deviceCandidate['desired'][2]??null)!==$extension
+            || ($extensionCandidate['provisioning_draft']??null)!==self::prepare($extensionCandidate['desired'],$deviceCandidate['desired'],$rawTarget)) {
+            throw new \InvalidArgumentException('Selection is not a supported missing fixed PJSIP extension/device creation pair.');
+        }
+        $extensionId=hash('sha256',ConfigurationCapture::encode(['extensions',ConfigurationCapture::encode($extensionCandidate['identity']),null,$extensionCandidate['desired']]));
+        $deviceId=hash('sha256',ConfigurationCapture::encode(['devices',ConfigurationCapture::encode($deviceCandidate['identity']),null,$deviceCandidate['desired']]));
+        if ($extensionCandidate['id']!==$extensionId || $deviceCandidate['id']!==$deviceId) {
+            throw new \InvalidArgumentException('Candidate identifiers do not match selected structured records.');
+        }
+
+        $selectedIds=[$extensionCandidate['id']=>true,$deviceCandidate['id']=>true];
+        $deferred=[];
+        foreach ($plan['candidates'] as $candidate) {
+            if (!isset($selectedIds[$candidate['id']??''])) {
+                $deferred[]=['id'=>$candidate['id']??null,'resource'=>$candidate['resource']??null,
+                    'operation'=>$candidate['operation']??null,'identity'=>$candidate['identity']??null];
+            }
+        }
+        try {
+            $projection=ExpectedState::project($rawTarget,[$extensionCandidate,$deviceCandidate],$plan['trunk_roles']??[]);
+        } catch (\Throwable $error) {
+            throw new \InvalidArgumentException('Selected extension/device outcome cannot be projected safely.');
+        }
+        foreach ($projection['issues'] as $issue) {
+            if (($issue['severity']??null)==='block') {
+                throw new \InvalidArgumentException('Selected extension/device outcome has blocking validation issues.');
+            }
+        }
+        $plan['candidates']=[$extensionCandidate,$deviceCandidate];
+        $plan['expected_configuration_hashes']=$projection['hashes'];
+        $plan['projection_issues']=$projection['issues'];
+        $plan['deferred_operations']=$deferred;
+        $plan['reason']='Isolated review-only extension/device pair. Deferred operations remain unapplied; all writes are disabled.';
+        $sealed=PlanManifest::seal($plan);
+        if (strlen(ConfigurationCapture::encode($sealed))>CommandCompiler::MAX_BYTES) {
+            throw new \InvalidArgumentException('Isolated plan exceeds the supported size limit.');
+        }
+        return $sealed;
+    }
+
     public static function prepare(array $extension,array $device,array $target): ?array
     {
         if (count($extension)!==4 || count($device)!==6) { return null; }
