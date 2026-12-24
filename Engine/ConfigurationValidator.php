@@ -5,6 +5,11 @@ namespace FreePBX\modules\Orchestrator\Engine;
 
 final class ConfigurationValidator
 {
+    private static function isCanonicalSequencePosition($position): bool
+    {
+        return is_string($position) && preg_match('/^(?:0|[1-9][0-9]*)$/D',$position)===1;
+    }
+
     public function validate(array $capture): array
     {
         $sections=$capture['sections'];
@@ -36,8 +41,21 @@ final class ConfigurationValidator
         foreach (['dial_patterns','trunk_sequences','route_sequence'] as $name) {
             if (!isset($sections[$name])) { continue; }
             $seen=[];
+            $positions=[];
             foreach ($sections[$name] as $row) {
                 if ($row[0]===null || ($name==='trunk_sequences' && $row[2]===null)) { $add($name,'unresolved_reference',$row,'block'); }
+                $position=$row[1]??null;
+                $positionKey=null;
+                if ($name!=='dial_patterns') {
+                    if (!self::isCanonicalSequencePosition($position)) {
+                        $add($name,'invalid_or_duplicate_position',$row,'block');
+                    } else {
+                        $scope=$name==='trunk_sequences'?ConfigurationCapture::encode([$row[0]]):'';
+                        $positionKey=$scope.'|'.$position;
+                        if (isset($positions[$positionKey])) { $add($name,'invalid_or_duplicate_position',$row,'block'); }
+                        $positions[$positionKey]=true;
+                    }
+                }
                 $key=ConfigurationCapture::encode($row);
                 if (isset($seen[$key])) { $add($name,'duplicate_record_review',$row); }
                 $seen[$key]=true;
@@ -52,11 +70,6 @@ final class ConfigurationValidator
             }
         }
         if (isset($sections['route_sequence'])) {
-            $positions=[];
-            foreach ($sections['route_sequence'] as $row) {
-                if (!is_string($row[1]) || !ctype_digit($row[1]) || isset($positions[$row[1]])) { $add('route_sequence','invalid_or_duplicate_position',$row,'block'); }
-                $positions[$row[1]??'']=true;
-            }
             foreach ($sections['outbound_routes']??[] as $row) {
                 if (!isset($indexes['route_sequence'][ConfigurationCapture::encode([$row[0]])])) { $add('route_sequence','route_missing_sequence',$row,'block'); }
             }

@@ -94,6 +94,39 @@ $bad=$original; $bad['sections']['extensions'][]=$bad['sections']['extensions'][
 check($engine->validate(ConfigurationCapture::encode($bad))['status']==='review_required','duplicate identity flagged');
 $bad=$original; $bad['sections']['trunk_sequences'][0][2]=null; $bad=signFixture($bad);
 check($engine->validate(ConfigurationCapture::encode($bad))['status']==='review_required','missing trunk flagged');
+$bad=$original; $bad['sections']['route_sequence'][0]=[$bad['sections']['route_sequence'][0][0]]; $bad=signFixture($bad);
+rejects(static function()use($engine,$bad){$engine->validate(ConfigurationCapture::encode($bad));},'missing route sequence position rejected');
+$bad=$original; $bad['sections']['trunk_sequences'][0]=[$bad['sections']['trunk_sequences'][0][0],$bad['sections']['trunk_sequences'][0][1]]; $bad=signFixture($bad);
+rejects(static function()use($engine,$bad){$engine->validate(ConfigurationCapture::encode($bad));},'missing trunk priority position rejected');
+foreach (['route_sequence','trunk_sequences'] as $sequenceSection) {
+    foreach ([null,'-1','not-a-number','01','+1','1.0'] as $invalidPosition) {
+        $bad=$original; $bad['sections'][$sequenceSection][0][1]=$invalidPosition; $bad=signFixture($bad);
+        $validation=$engine->validate(ConfigurationCapture::encode($bad));
+        $invalidPositionFound=false;
+        foreach ($validation['issues'] as $issue) {
+            if ($issue['section']===$sequenceSection && $issue['code']==='invalid_or_duplicate_position') { $invalidPositionFound=true; }
+        }
+        check($invalidPositionFound,'invalid '.$sequenceSection.' position rejected: '.var_export($invalidPosition,true));
+    }
+}
+$bad=$original;
+$bad['sections']['trunks'][]=['Example Backup','pjsip','off','','off','10','','off'];
+$bad['sections']['trunk_sequences'][]=['Example Domestic','0','Example Backup'];
+$bad=signFixture($bad);
+$validation=$engine->validate(ConfigurationCapture::encode($bad));
+$duplicatePriorityFound=false;
+foreach ($validation['issues'] as $issue) {
+    if ($issue['section']==='trunk_sequences' && $issue['code']==='invalid_or_duplicate_position') { $duplicatePriorityFound=true; }
+}
+check($duplicatePriorityFound,'duplicate trunk priority within one route rejected');
+$sequenceCapture=$original;
+$sequenceCapture['sections']['outbound_routes'][]=['Example Secondary','','','no','no','default','','','','call'];
+$sequenceCapture['sections']['route_sequence'][0][1]='7';
+$sequenceCapture['sections']['route_sequence'][]=['Example Secondary','12'];
+$sequenceCapture['sections']['trunk_sequences'][0][1]='4';
+$sequenceCapture['sections']['trunk_sequences'][]=['Example Secondary','4','Example Carrier'];
+$sequenceCapture=signFixture($sequenceCapture);
+check($engine->validate(ConfigurationCapture::encode($sequenceCapture))['status']==='no_known_issues_in_collected_sections','non-contiguous positions and same trunk priority across routes allowed');
 $bad=$original; $bad['sections']['trunks'][0][2]='on'; $bad=signFixture($bad);
 check($engine->plan($ref,ConfigurationCapture::encode($bad))['status']==='blocked_review_required','disabled trunk blocks plan');
 $bad=$original; $bad['sections']['pending_reload']=[['true']]; $bad=signFixture($bad);
