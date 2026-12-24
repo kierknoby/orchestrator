@@ -1,4 +1,4 @@
-# Orchestrator 0.1.0
+# Orchestrator 0.1.1
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -8,7 +8,7 @@ Copyright © 2026 20 Telecom Ltd (trading as FreePBX UK). GPL-3.0-or-later. Free
 
 ## Status
 
-**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). Contract checks and PHP lint have passed on PHP 8.4.29, but FreePBX 16/17 integration, PHP 7.4 runtime compatibility, installation and live database behavior have not been verified. Unsupported or non-transactional schemas fail closed.
+**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). A FreePBX 17 development integration was verified on Framework 17.0.35, Core 17.0.19, PHP 8.2.37 and MariaDB 10.11.19; results and remaining gaps are recorded in [verification status](docs/TESTING.md). FreePBX 16 and PHP 7.4 runtime compatibility, production readiness, live GUI import/comparison/reconciliation, corrective operations and call-flow remain unverified. The new 0.1.1 local `capture` action has not yet been exercised on a PBX. Unsupported or non-transactional schemas fail closed.
 
 The source targets PHP 7.4 syntax. Portable configuration captures use schema version 2.
 
@@ -28,6 +28,7 @@ A full database dump copies internal ID relationships and may include credential
 ## CLI (candidate integration)
 
 ```sh
+fwconsole orchestrator capture --profile=all
 fwconsole orchestrator collect --profile=extensions
 fwconsole orchestrator manifest --profile=routing
 fwconsole orchestrator import captured.json > normalised.json
@@ -40,7 +41,7 @@ fwconsole orchestrator verify reference.json target-after.json
 fwconsole orchestrator verify-outcome plan.json target-after.json
 ```
 
-The collect operation **prints** the command, never executes it. Manifest includes exact script bytes and checksum. Plan output contains typed non-executable candidates and a guarded read-only pre-flight script. A real-world plan must be reviewed, not piped into a shell. A return code of 0 indicates the selected operation completed; 1 indicates invalid input or failure; 2 indicates differences, blocked or review-only status.
+The capture operation runs only the bundled, registry-backed read-only collector locally and returns validated canonical configuration JSON; it accepts a registered profile, not script or executable input. Execution is bounded by process, command, output and diagnostic limits. The collect operation **prints** the portable command, never executes it. Manifest includes exact script bytes and checksum. Plan output contains typed non-executable candidates and a guarded read-only pre-flight script. A real-world plan must be reviewed, not piped into a shell. A return code of 0 indicates the selected operation completed; 1 indicates invalid input or failure; 2 indicates differences, blocked or review-only status.
 
 ### Explicit mapping example
 

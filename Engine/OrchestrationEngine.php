@@ -24,6 +24,14 @@ final class OrchestrationEngine
     public function profiles(): array { return $this->compiler->profiles(); }
     public function collectCommand(string $profile='all'): string { return $this->compiler->compile($profile); }
     public function collectManifest(string $profile='all'): array { return $this->compiler->describe($profile); }
+    public function capture(string $profile='all'): string
+    {
+        if (!array_key_exists($profile,$this->profiles())) { throw new \InvalidArgumentException('Unknown capture profile.'); }
+        $json=$this->runCollector($this->collectCommand($profile));
+        $capture=$this->import($json);
+        if ($capture['profile']!==$profile) { throw new \RuntimeException('Local collector returned an unexpected capture profile.'); }
+        return ConfigurationCapture::encode($capture);
+    }
     public function import(string $input): array { return $this->capture->parse($input); }
     public function exportSubset(string $input,string $profile): array { return $this->capture->subset($input,$profile); }
     public function validate(string $input): array
@@ -100,5 +108,68 @@ final class OrchestrationEngine
             && $afterTime<=$now && $now-$afterTime<=900;
         return ['status'=>$same?'preflight_unchanged':'preflight_changed','target'=>$after['source'],
             'message'=>$same?'Collected target state is unchanged. No write commands are enabled.':'Target, profile, time or captured configuration changed; discard the plan.'];
+    }
+
+    private function runCollector(string $command): string
+    {
+        if (strlen($command)>CommandCompiler::MAX_BYTES) { throw new \RuntimeException('Generated collector command exceeds 2 MB.'); }
+        $descriptors=[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']];
+        $process=proc_open(['bash'],$descriptors,$pipes);
+        if (!is_resource($process)) { throw new \RuntimeException('Unable to start the local read-only collector.'); }
+        stream_set_blocking($pipes[0],false); stream_set_blocking($pipes[1],false); stream_set_blocking($pipes[2],false);
+        $written=0; $stdout=''; $stderr=''; $exitCode=null; $deadline=microtime(true)+75;
+        try {
+            while (true) {
+                if ($written<strlen($command)) {
+                    $chunk=substr($command,$written,16384);
+                    $count=@fwrite($pipes[0],$chunk);
+                    if ($count===false) { throw new \RuntimeException('Unable to provide the generated collector to the local shell.'); }
+                    $written+=$count;
+                } elseif (is_resource($pipes[0])) { fclose($pipes[0]); }
+
+                $read=[];
+                if (is_resource($pipes[1]) && !feof($pipes[1])) { $read[]=$pipes[1]; }
+                if (is_resource($pipes[2]) && !feof($pipes[2])) { $read[]=$pipes[2]; }
+                if ($read) {
+                    $write=null; $except=null;
+                    @stream_select($read,$write,$except,0,100000);
+                    foreach ($read as $stream) {
+                        $chunk=fread($stream,8192);
+                        if ($chunk===false || $chunk==='') { continue; }
+                        if ($stream===$pipes[1]) {
+                            $stdout.=$chunk;
+                            if (strlen($stdout)>CommandCompiler::MAX_BYTES) { throw new \RuntimeException('Local collector output exceeds 2 MB.'); }
+                        } else {
+                            $stderr.=$chunk;
+                            if (strlen($stderr)>65536) { throw new \RuntimeException('Local collector diagnostics exceed 64 KB.'); }
+                        }
+                    }
+                }
+                $status=proc_get_status($process);
+                if (!$status['running']) { $exitCode=$status['exitcode']; break; }
+                if (microtime(true)>$deadline) { throw new \RuntimeException('Local collector exceeded its 75-second execution limit.'); }
+            }
+            foreach ([1,2] as $index) {
+                while (is_resource($pipes[$index]) && !feof($pipes[$index])) {
+                    $chunk=fread($pipes[$index],8192);
+                    if ($chunk===false || $chunk==='') { break; }
+                    if ($index===1) {
+                        $stdout.=$chunk;
+                        if (strlen($stdout)>CommandCompiler::MAX_BYTES) { throw new \RuntimeException('Local collector output exceeds 2 MB.'); }
+                    } else {
+                        $stderr.=$chunk;
+                        if (strlen($stderr)>65536) { throw new \RuntimeException('Local collector diagnostics exceed 64 KB.'); }
+                    }
+                }
+            }
+            if ($exitCode!==0) { throw new \RuntimeException('Local read-only collector failed'.($exitCode===null?'': ' with exit code '.$exitCode).'.'); }
+            return $stdout;
+        } catch (\Throwable $error) {
+            proc_terminate($process);
+            throw $error;
+        } finally {
+            foreach ($pipes as $pipe) { if (is_resource($pipe)) { fclose($pipe); } }
+            proc_close($process);
+        }
     }
 }

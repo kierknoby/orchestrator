@@ -1,6 +1,12 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.0 module developed by FreePBX UK. The checks below cover source-level contracts only; they do not establish FreePBX integration or live PBX behavior.
+Orchestrator is an experimental 0.1.1 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+
+## Current local checks
+
+- The new capture CLI contract passes seven checks using a fake PHP executable; it never runs the real collector or contacts a database.
+- The engine contract passes 67 checks, command-generation contract passes 32 checks, and workbench integration contract passes 10 checks. The command-generation checks lint generated payloads but do not execute the collector.
+- Modified engine, CLI command and contract test pass `php -l` in the current development environment (PHP 8.4.29).
 
 ## Passed locally
 
@@ -10,12 +16,19 @@ Orchestrator is an experimental 0.1.0 module developed by FreePBX UK. The checks
 - Three shell-wrapper contract tests passed using a fake PHP executable. They check wrapper control flow and do not execute or validate the PHP collector.
 - Six Node mocked-DOM workbench contract checks passed. They do not constitute a real browser or FreePBX GUI test.
 
-**Total: 52 passing contract checks**, plus successful PHP lint of all 19 PHP files. These results were obtained locally; PHP 7.4 compatibility has not been runtime-tested.
+**Earlier baseline: 52 passing contract checks**, plus successful PHP lint of all 19 PHP files. These results were obtained locally; PHP 7.4 compatibility has not been runtime-tested. The seven new capture checks above are subsequent and not included in that baseline total.
+
+## Verified FreePBX 17 development integration
+
+Environment: FreePBX Framework 17.0.35, Core 17.0.19, PHP 8.2.37 CLI, and MariaDB 10.11.19-MariaDB-0+deb12u1 on Debian 12. The unsigned module installed and enabled; the Admin page rendered; CLI command discovery and help passed. Generated collector command execution, embedded payload checksum verification and PHP lint passed. Identity and full captures succeeded with all 11 supported sections. Capture validation reported pending Apply Config, and scoped extension export/re-import passed. At that verification point, 67 engine contract checks passed.
+
+This verifies the listed development path only. No private hostname, IP address or capture values are recorded here. The new 0.1.1 local `capture` action was added after the PBX run and has not been exercised on that PBX.
 
 ## Not verified
 
-- Installation, module loading, Admin routes, session/access behavior and CLI discovery on FreePBX/PBXact 16 or 17.
-- Compatibility on PHP 7.4 or PHP 8.2, despite those being intended platform targets.
+- FreePBX/PBXact 16 integration, PHP 7.4 runtime compatibility, and production readiness.
+- Live GUI import/comparison/reconciliation, corrective operations, runtime call-flow, and on-PBX verification of the new local `capture` action.
+- Further session/access-path coverage beyond the specific Admin render and CLI discovery/help checks listed above.
 - Native PHP collector behavior against MariaDB/MySQL, including PDO behavior, grants, transactions, schema compatibility, timeouts and read-only enforcement on a live PBX.
 - Real PBX configuration behavior, call-flow outcomes, or any production readiness.
 - Playwright browser checks in `tests/test_workbench.py`; the Playwright dependency and browser were unavailable. The passing Node tests use mocked DOM behavior and are not a substitute.

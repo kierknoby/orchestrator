@@ -43,7 +43,7 @@ $manifest=$engine->collectManifest($profile);
 ?>
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="display no-border">
-    <h1>Orchestrator <small>0.1.0 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.1 &middot; Development build</small></h1>
     <p>Inspect, reconcile and verify a desired PBX configuration.</p>
     <div class="alert alert-warning">Development only. FreePBX 16 and 17 development test targets; integration is not yet verified. No writes or automatic Apply Config.</div>
     <form method="post" action="" id="orchestrator-form" autocomplete="off">

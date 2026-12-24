@@ -14,8 +14,8 @@ class Orchestrator extends Command
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome')
-            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture file, or - for stdin')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome')
+            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture file for import, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing or all','all')
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file');
@@ -27,12 +27,16 @@ class Orchestrator extends Command
         try {
             $action=$input->getArgument('action');
             $profile=(string)$input->getOption('profile');
-            $mappingPath=$input->getOption('mapping');
-            $mapping=$mappingPath===null?'':$this->readCapture($mappingPath);
+            if ($action==='capture') {
+                $output->writeln($engine->capture($profile),OutputInterface::OUTPUT_RAW);
+                return 0;
+            }
             if ($action==='collect') {
                 $output->write($engine->collectCommand($profile),false,OutputInterface::OUTPUT_RAW);
                 return 0;
             }
+            $mappingPath=$input->getOption('mapping');
+            $mapping=$mappingPath===null?'':$this->readCapture($mappingPath);
             if ($action==='manifest') { $result=$engine->collectManifest($profile); }
             else {
                 $ref=$this->readCapture($input->getArgument('reference'));
