@@ -13,21 +13,27 @@ const element = (value='') => ({
 });
 const ids = Object.fromEntries(['orchestrator-reference','orchestrator-target','orchestrator-reference-file',
     'orchestrator-target-file','orchestrator-command','orchestrator-copy','orchestrator-copy-status',
-    'orchestrator-file-status','orchestrator-download','orchestrator-export'].map(id=>[id,element()]));
+    'orchestrator-file-status','orchestrator-download','orchestrator-export','orchestrator-local-capture-command','orchestrator-profile'].map(id=>[id,element()]));
 const ref = ids['orchestrator-reference'];
 const target = ids['orchestrator-target'];
 const refFile = ids['orchestrator-reference-file'];
 const targetFile = ids['orchestrator-target-file'];
+const localCopy = element();
+localCopy.dataset.copy='orchestrator-local-capture-command';
+ids['orchestrator-local-capture-command'].value='fwconsole orchestrator capture --profile=all';
+ids['orchestrator-local-capture-command'].dataset.commandPrefix='fwconsole orchestrator capture --profile=';
+ids['orchestrator-profile'].value='all';
 refFile.dataset.target='orchestrator-reference'; targetFile.dataset.target='orchestrator-target';
 ids['orchestrator-command'].value='candidate command';
 ids['orchestrator-copy'].dataset.copy='orchestrator-command';
 ids['orchestrator-export'].value=fixture('reference');
 let downloaded, blob;
 ids['orchestrator-workbench'] = {
-    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy']]; if (selector==='[data-download-command]') return []; return [ref,target]; }
+    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy'],localCopy]; if (selector==='[data-download-command]') return []; if (selector==='.orchestrator-drop') return [ref,target]; return []; }
 };
 const context = { document: {
     getElementById: id=>ids[id],
+    querySelector: selector=>selector==='#orchestrator-profile'?ids['orchestrator-profile']:null,
     createElement: ()=>({click(){downloaded=this.download;}}),
 }, navigator: {clipboard:{writeText: async()=>{throw new Error('no clipboard')}}},
     URL:{createObjectURL:(b)=>(blob=b,'blob:stub'),revokeObjectURL(){}},
@@ -55,6 +61,16 @@ const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
     await ids['orchestrator-copy'].handlers.click();
     assert.equal(ids['orchestrator-command'].selected,true);
     console.log('PASS: clipboard fallback selects command');
+    await localCopy.handlers.click();
+    assert.equal(ids['orchestrator-local-capture-command'].selected,true);
+    assert.match(ids['orchestrator-copy-status'].textContent,/Command selected/);
+    console.log('PASS: preferred local CLI capture command can be copied');
+    assert.match(ids['orchestrator-local-capture-command'].value,/^fwconsole orchestrator capture --profile=all$/);
+    console.log('PASS: preferred capture command is local CLI, not web execution');
+    ids['orchestrator-profile'].value='extensions';
+    ids['orchestrator-profile'].handlers.change();
+    assert.equal(ids['orchestrator-local-capture-command'].value,'fwconsole orchestrator capture --profile=extensions');
+    console.log('PASS: local capture command follows selected profile');
     ids['orchestrator-download'].handlers.click();
     assert.equal(downloaded,'demo-reference-all-orchestrator.json');
     assert.equal(await blob.text(),fixture('reference'));

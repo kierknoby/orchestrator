@@ -1,4 +1,4 @@
-# Orchestrator 0.1.1
+# Orchestrator 0.1.2
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -8,18 +8,20 @@ Copyright © 2026 20 Telecom Ltd (trading as FreePBX UK). GPL-3.0-or-later. Free
 
 ## Status
 
-**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). A FreePBX 17 development integration was verified on Framework 17.0.35, Core 17.0.19, PHP 8.2.37 and MariaDB 10.11.19; results and remaining gaps are recorded in [verification status](docs/TESTING.md). FreePBX 16 and PHP 7.4 runtime compatibility, production readiness, live GUI import/comparison/reconciliation, corrective operations and call-flow remain unverified. The new 0.1.1 local `capture` action has not yet been exercised on a PBX. Unsupported or non-transactional schemas fail closed.
+**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). FreePBX 17 development integration and native CLI `capture` were verified on Framework 17.0.35, Core 17.0.19, PHP 8.2.37 and MariaDB 10.11.19; results and remaining gaps are recorded in [verification status](docs/TESTING.md). FreePBX 16 and PHP 7.4 runtime compatibility, production readiness, live GUI import/comparison/reconciliation, corrective operations and call-flow remain unverified. The web interface deliberately does not execute collectors. Unsupported or non-transactional schemas fail closed.
 
 The source targets PHP 7.4 syntax. Portable configuration captures use schema version 2.
 
 ## Guided workflow
 
-1. Select an inspection profile: identity, extensions, routing or all supported sections. Generate the command and review it. Copy or download the script; its SHA-256 checksum and embedded PHP payload checksum are displayed. The copyable wrapper creates its own private temporary PHP file, verifies the exact payload checksum, lints it and only then runs it; its own temporary file is removed on exit.
-2. Run it as an authorised engineer on the intended **isolated test PBX**. The command uses local DB access and fixed read-only collection operations. It does not print passwords. Copy only the resulting JSON. The file contains routing and extension data; keep it private.
-3. Validate the reference configuration capture and target capture. Paste JSON, choose a file or drop a .json capture in either field. Download a validated capture or export a smaller profile, e.g. extensions and devices, for another PBX. Files are locally read into the browser fields; the server processes contents only when submitted.
-4. Select **Prepare reconciliation plan**. Orchestrator identifies create/update candidates, preserves target-only resources, models dependencies, and generates a target-bound pre-flight command. Explicit trunk role mappings can account for intentional name differences. A typed plan can be downloaded and checksum-verified.
-5. Run the guarded pre-flight on the target; import its fresh output. If a captured field, profile, host or expected hash changes, discard the plan and reconcile again. A completed pre-flight does not authorise any write.
-6. Corrective execution is deliberately disabled. Version-specific repair adapters, backup/rollback, exact target-state checks and independent approval must be implemented and tested first. **Apply Config** remains an explicit engineer decision. Re-collect and use the saved plan to verify the proposed outcome. This is different from cloning the reference: it also checks that the expected target-only resources were preserved. Pending Apply Config is reported separately.
+The Admin workbench presents four stages: **Capture**, **Compare**, **Reconcile** and **Verify**. The preferred capture path is the native local CLI command, for example `fwconsole orchestrator capture --profile=all`; copy JSON into the matching reference/target field or load a capture file. GUI-based collector execution is deliberately not provided. An alternate portable script can be generated from the Capture stage for an engineer to run locally.
+
+1. Select a profile: identity, extensions, routing or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
+2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
+3. Compare captures, then prepare a review-only reconciliation plan. Orchestrator identifies candidates, preserves target-only resources, models dependencies and can apply explicit trunk role mappings. The typed plan and target-bound read-only pre-flight are available for download.
+4. Verify the target is unchanged by running the plan's pre-flight on the target, then verify the proposed outcome after any separately reviewed changes. Changes to captured fields, profile, host or expected hash invalidate the plan. A pre-flight does not authorize a write.
+
+Corrective execution is deliberately disabled. Version-specific repair adapters, backup/rollback, exact target-state checks and independent approval must be implemented and tested first. **Apply Config** remains an explicit engineer decision. Outcome verification also checks that target-only resources remain preserved. Pending Apply Config is reported separately.
 
 ## Why portable configuration captures?
 

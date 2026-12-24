@@ -1,6 +1,6 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.1 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.2 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 
@@ -22,12 +22,14 @@ Orchestrator is an experimental 0.1.1 module developed by FreePBX UK. Verificati
 
 Environment: FreePBX Framework 17.0.35, Core 17.0.19, PHP 8.2.37 CLI, and MariaDB 10.11.19-MariaDB-0+deb12u1 on Debian 12. The unsigned module installed and enabled; the Admin page rendered; CLI command discovery and help passed. Generated collector command execution, embedded payload checksum verification and PHP lint passed. Identity and full captures succeeded with all 11 supported sections. Capture validation reported pending Apply Config, and scoped extension export/re-import passed. At that verification point, 67 engine contract checks passed.
 
-This verifies the listed development path only. No private hostname, IP address or capture values are recorded here. The new 0.1.1 local `capture` action was added after the PBX run and has not been exercised on that PBX.
+Native CLI capture verification was then completed successfully using `fwconsole orchestrator capture --profile=all`; it returned a locally validated configuration JSON capture. Capture ran natively on the PBX CLI, not through the web interface. The 0.1.2 workbench prominently recommends this local method and deliberately does not execute collectors through HTTP.
+
+This verifies the listed development path only. No private hostname, IP address or capture values are recorded here. The refreshed 0.1.2 GUI layout itself has not yet been exercised in a browser on the PBX.
 
 ## Not verified
 
 - FreePBX/PBXact 16 integration, PHP 7.4 runtime compatibility, and production readiness.
-- Live GUI import/comparison/reconciliation, corrective operations, runtime call-flow, and on-PBX verification of the new local `capture` action.
+- Live GUI import/comparison/reconciliation, corrective operations, runtime call-flow, and browser validation of the refreshed workbench.
 - Further session/access-path coverage beyond the specific Admin render and CLI discovery/help checks listed above.
 - Native PHP collector behavior against MariaDB/MySQL, including PDO behavior, grants, transactions, schema compatibility, timeouts and read-only enforcement on a live PBX.
 - Real PBX configuration behavior, call-flow outcomes, or any production readiness.

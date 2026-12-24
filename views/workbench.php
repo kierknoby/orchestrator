@@ -41,80 +41,113 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
 }
 $manifest=$engine->collectManifest($profile);
 ?>
+<link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
-  <div class="display no-border">
-    <h1>Orchestrator <small>0.1.1 &middot; Development build</small></h1>
-    <p>Inspect, reconcile and verify a desired PBX configuration.</p>
-    <div class="alert alert-warning">Development only. FreePBX 16 and 17 development test targets; integration is not yet verified. No writes or automatic Apply Config.</div>
+  <div class="orchestrator-header">
+    <h1>Orchestrator <small>0.1.2 &middot; Development build</small></h1>
+    <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
+    <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
+  </div>
     <form method="post" action="" id="orchestrator-form" autocomplete="off">
       <input type="hidden" name="orchestrator_token" value="<?= $escape($csrf) ?>">
-      <h2>1. Inspect configuration</h2>
-      <label for="orchestrator-profile">Inspection / export profile</label>
-      <select class="form-control" name="collector_profile" id="orchestrator-profile">
-      <?php foreach (['identity'=>'Identity and pending changes','extensions'=>'Extensions and devices','routing'=>'Routing and devices','all'=>'All supported sections'] as $name=>$label): ?>
-        <option value="<?= $escape($name) ?>" <?= $profile===$name?'selected':'' ?>><?= $escape($label) ?></option>
-      <?php endforeach; ?>
-      </select>
-      <button class="btn btn-default" type="submit" name="orchestrator_action" value="generate">Generate inspection command</button>
-      <p>Review the read-only command, then run it on an isolated PBX. The wrapper verifies the pasted PHP payload and lints it before running it. Keep resulting configuration data private. Copy only the JSON output.</p>
-      <label for="orchestrator-command">Inspection command</label>
-      <textarea class="form-control" rows="7" id="orchestrator-command" readonly spellcheck="false"><?= $escape($manifest['command']) ?></textarea>
-      <button class="btn btn-default" type="button" id="orchestrator-copy" data-copy="orchestrator-command">Copy command</button>
-      <button class="btn btn-default" type="button" data-download-command="orchestrator-command" data-filename="orchestrator-inspection.sh">Download command</button>
-      <span id="orchestrator-copy-status" aria-live="polite"></span>
-      <p><small>Command SHA-256: <code><?= $escape($manifest['sha256']) ?></code> &middot; <?= (int)$manifest['bytes'] ?> bytes<br>Payload SHA-256: <code><?= $escape($manifest['payload_sha256']) ?></code></small></p>
-      <hr>
-      <h2>2. Import reference and target</h2>
-      <p>Paste JSON or drop a small configuration capture file into either field. Validate before exporting. Target-only configuration is preserved by default.</p>
-      <div class="row">
-      <?php foreach (['reference'=>$reference,'target'=>$target] as $role=>$value): ?>
-        <div class="col-md-6"><div class="panel panel-default">
-          <div class="panel-heading"><strong><?= ucfirst($role) ?> PBX</strong></div><div class="panel-body">
-            <label for="orchestrator-<?= $role ?>"><?= ucfirst($role) ?> JSON</label>
-            <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="9" spellcheck="false" placeholder="Paste JSON or drop a configuration capture here"><?= $escape($value) ?></textarea>
-            <label for="orchestrator-<?= $role ?>-file">Or choose a JSON configuration capture</label>
-            <input type="file" accept=".json,application/json" id="orchestrator-<?= $role ?>-file" data-target="orchestrator-<?= $role ?>">
-            <p class="help-block">Maximum 2 MB.</p>
-            <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_<?= $role ?>">Validate <?= $role ?></button>
-            <button class="btn btn-default" type="submit" name="orchestrator_action" value="export_<?= $role ?>">Export selected profile</button>
-          </div></div></div>
-      <?php endforeach; ?>
-      </div>
+      <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-capture">
+        <div class="panel-heading"><span class="orchestrator-step">1</span><h2 id="stage-capture">Capture</h2><p>Collect and load the reference and target configurations.</p></div>
+        <div class="panel-body">
+          <div class="orchestrator-local-capture">
+            <h3>Preferred: capture locally with fwconsole</h3>
+            <p>Run this verified read-only command on each PBX. Paste or drop each resulting JSON capture into its matching panel below. The web interface does not run collectors.</p>
+            <div class="input-group orchestrator-cli-command"><textarea class="form-control" rows="1" id="orchestrator-local-capture-command" data-command-prefix="fwconsole orchestrator capture --profile=" readonly spellcheck="false">fwconsole orchestrator capture --profile=<?= $escape($profile) ?></textarea><span class="input-group-btn"><button class="btn btn-default" type="button" data-copy="orchestrator-local-capture-command">Copy command</button></span></div>
+            <span id="orchestrator-copy-status" class="help-block" aria-live="polite"></span>
+          </div>
+          <div class="orchestrator-capture-options">
+            <label for="orchestrator-profile">Capture / export profile</label>
+            <select class="form-control" name="collector_profile" id="orchestrator-profile">
+            <?php foreach (['identity'=>'Identity and pending changes','extensions'=>'Extensions and devices','routing'=>'Routing and devices','all'=>'All supported sections'] as $name=>$label): ?>
+              <option value="<?= $escape($name) ?>" <?= $profile===$name?'selected':'' ?>><?= $escape($label) ?></option>
+            <?php endforeach; ?>
+            </select>
+            <details class="orchestrator-advanced"><summary>Alternative: generate a portable inspection script</summary>
+              <p>Use only when local CLI capture is unavailable. Review and run the read-only command on an isolated PBX. The wrapper verifies its PHP payload and lints it before execution. Keep capture output private.</p>
+              <button class="btn btn-default" type="submit" name="orchestrator_action" value="generate">Generate inspection command</button>
+              <label for="orchestrator-command">Portable inspection command</label>
+              <textarea class="form-control" rows="7" id="orchestrator-command" readonly spellcheck="false"><?= $escape($manifest['command']) ?></textarea>
+              <button class="btn btn-default" type="button" data-copy="orchestrator-command">Copy script</button>
+              <button class="btn btn-default" type="button" data-download-command="orchestrator-command" data-filename="orchestrator-inspection.sh">Download script</button>
+              <p class="help-block">Command SHA-256: <code><?= $escape($manifest['sha256']) ?></code> &middot; <?= (int)$manifest['bytes'] ?> bytes<br>Payload SHA-256: <code><?= $escape($manifest['payload_sha256']) ?></code></p>
+            </details>
+          </div>
+          <div class="row orchestrator-capture-row">
+          <?php foreach (['reference'=>$reference,'target'=>$target] as $role=>$value): ?>
+            <div class="col-md-6"><div class="panel panel-info orchestrator-capture-panel">
+              <div class="panel-heading"><strong><?= ucfirst($role) ?> PBX</strong><span class="orchestrator-capture-hint"><?= $role==='reference'?'Desired / source configuration':'Current / receiving configuration' ?></span></div>
+              <div class="panel-body">
+                <label for="orchestrator-<?= $role ?>"><?= ucfirst($role) ?> capture JSON</label>
+                <textarea id="orchestrator-<?= $role ?>" name="<?= $role ?>" class="form-control orchestrator-drop" rows="8" spellcheck="false" placeholder="Paste JSON here or drop a capture file"><?= $escape($value) ?></textarea>
+                <label for="orchestrator-<?= $role ?>-file">Or choose a JSON capture file</label>
+                <input type="file" accept=".json,application/json" id="orchestrator-<?= $role ?>-file" data-target="orchestrator-<?= $role ?>">
+                <p class="help-block">Maximum 2 MB. Capture contents stay in this form until submitted.</p>
+                <button class="btn btn-default" type="submit" name="orchestrator_action" value="validate_<?= $role ?>">Validate <?= $role ?></button>
+                <button class="btn btn-default" type="submit" name="orchestrator_action" value="export_<?= $role ?>">Export selected profile</button>
+              </div></div></div>
+          <?php endforeach; ?>
+          </div>
       <p id="orchestrator-file-status" aria-live="polite"></p>
-      <h2>3. Reconcile</h2>
-      <details><summary>Optional explicit trunk roles</summary>
-      <p>Only map deliberate site-specific equivalents. No implicit exclusions or renumbering.</p>
-      <label for="orchestrator-trunk-mapping">Trunk role mapping JSON</label>
-      <textarea class="form-control" name="trunk_mapping" id="orchestrator-trunk-mapping" rows="3" placeholder='{&quot;trunk_roles&quot;:[{&quot;reference&quot;:&quot;Example Primary&quot;,&quot;target&quot;:&quot;Example Peer Primary&quot;}]}'><?= $escape($mapping) ?></textarea></details>
-      <button class="btn btn-default" type="submit" name="orchestrator_action" value="compare">Compare PBXs</button>
-      <button class="btn btn-primary" type="submit" name="orchestrator_action" value="reconcile">Prepare reconciliation plan</button>
-      <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify">Compare after approved changes</button>
-      <h2>4. Verify target pre-flight</h2>
-      <p>Retain the original target capture. Run the generated pre-flight command, then paste the returned capture below. A changed configuration invalidates the plan.</p>
-      <label for="orchestrator-preflight-input">Fresh target JSON</label>
-      <textarea class="form-control orchestrator-drop" name="preflightInput" id="orchestrator-preflight-input" rows="4"><?= $escape($preflightInput) ?></textarea>
-      <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify_preflight">Verify unchanged target</button>
-      <h2>5. Verify desired outcome</h2>
-      <p>After separately reviewed changes, load the saved plan and the fresh target capture above. Verify the proposed changes while preserving target-only resources.</p>
-      <label for="orchestrator-plan-input">Saved plan JSON</label>
-      <textarea id="orchestrator-plan-input" name="planInput" class="form-control orchestrator-drop" rows="4"><?= $escape($planInput) ?></textarea>
-      <input type="file" accept=".json,application/json" data-target="orchestrator-plan-input" aria-label="Choose saved plan">
-      <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify_outcome">Verify planned configuration</button>
+        </div>
+      </section>
+      <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-compare">
+        <div class="panel-heading"><span class="orchestrator-step">2</span><h2 id="stage-compare">Compare</h2><p>Review collected sections and differences before planning.</p></div>
+        <div class="panel-body"><p>Target-only configuration is preserved by default. Validate both captures in Stage 1 before comparing.</p>
+          <button class="btn btn-primary" type="submit" name="orchestrator_action" value="compare">Compare reference and target</button>
+          <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify">Verify after approved changes</button>
+        </div>
+      </section>
+      <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-reconcile">
+        <div class="panel-heading"><span class="orchestrator-step">3</span><h2 id="stage-reconcile">Reconcile</h2><p>Prepare a review-only plan. Orchestrator does not apply changes.</p></div>
+        <div class="panel-body">
+          <details class="orchestrator-advanced"><summary>Optional explicit trunk role mapping</summary>
+            <p>Map only deliberate site-specific equivalents. No implicit exclusions or renumbering.</p>
+            <label for="orchestrator-trunk-mapping">Trunk role mapping JSON</label>
+            <textarea class="form-control" name="trunk_mapping" id="orchestrator-trunk-mapping" rows="3" placeholder='{&quot;trunk_roles&quot;:[{&quot;reference&quot;:&quot;Example Primary&quot;,&quot;target&quot;:&quot;Example Peer Primary&quot;}]}'><?= $escape($mapping) ?></textarea>
+          </details>
+          <button class="btn btn-primary" type="submit" name="orchestrator_action" value="reconcile">Prepare reconciliation plan</button>
+          <p class="help-block">Creates typed candidates and a target-bound, read-only pre-flight command. No write operation is enabled.</p>
+        </div>
+      </section>
+      <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-verify">
+        <div class="panel-heading"><span class="orchestrator-step">4</span><h2 id="stage-verify">Verify</h2><p>Check that the target is unchanged, then verify the proposed outcome.</p></div>
+        <div class="panel-body"><div class="row">
+          <div class="col-md-6 orchestrator-verify-card"><h3>Target pre-flight</h3>
+            <p>Retain the original target capture. Run the plan's read-only pre-flight and paste its fresh output. A changed target invalidates the plan.</p>
+            <label for="orchestrator-preflight-input">Fresh target capture JSON</label>
+            <textarea class="form-control orchestrator-drop" name="preflightInput" id="orchestrator-preflight-input" rows="5"><?= $escape($preflightInput) ?></textarea>
+            <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify_preflight">Verify unchanged target</button>
+          </div>
+          <div class="col-md-6 orchestrator-verify-card"><h3>Planned outcome</h3>
+            <p>After separately reviewed changes, load the saved plan and fresh target capture. Target-only resources must remain preserved.</p>
+            <label for="orchestrator-plan-input">Saved plan JSON</label>
+            <textarea id="orchestrator-plan-input" name="planInput" class="form-control orchestrator-drop" rows="5" placeholder="Paste or drop the saved typed plan"><?= $escape($planInput) ?></textarea>
+            <input type="file" accept=".json,application/json" data-target="orchestrator-plan-input" aria-label="Choose saved plan">
+            <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify_outcome">Verify planned configuration</button>
+          </div>
+        </div></div>
+      </section>
     </form>
     <?php if ($error!==''): ?><div class="alert alert-danger" role="alert"><?= $escape($error) ?></div><?php endif; ?>
     <?php if (is_array($result)): ?>
-      <h2>Next action</h2>
+      <section class="panel panel-info orchestrator-result" id="orchestrator-sections"><div class="panel-heading"><h2>Result</h2></div><div class="panel-body">
       <p class="alert alert-info"><?= $escape(str_replace('_',' ',(string)($result['status']??'complete'))) ?></p>
       <?php if (isset($result['preflight'])): ?>
         <p>Review candidate operations. Target-only items will not be deleted. Corrective execution is disabled. Run this target-bound read-only pre-flight before considering any independently reviewed change.</p>
         <p><?= count($result['candidates']) ?> candidate operations; <?= count($result['preserve']) ?> target-only items preserved.</p>
         <textarea id="orchestrator-plan-export" hidden readonly><?= $escape(ConfigurationCapture::encode($result)) ?></textarea>
         <button class="btn btn-default" type="button" data-download-command="orchestrator-plan-export" data-filename="orchestrator-reconciliation-plan.json">Download typed plan</button>
-        <p><small>Plan SHA-256: <code><?= $escape($result['plan_sha256']) ?></code></small></p>
-        <textarea class="form-control" id="orchestrator-guarded-command" readonly rows="6"><?= $escape($result['preflight']['command']) ?></textarea>
-        <button class="btn btn-default" type="button" data-copy="orchestrator-guarded-command">Copy pre-flight command</button>
-        <button class="btn btn-default" type="button" data-download-command="orchestrator-guarded-command" data-filename="orchestrator-preflight.sh">Download pre-flight</button>
-        <p><small>SHA-256: <code><?= $escape($result['preflight']['sha256']) ?></code></small></p>
+        <details class="orchestrator-advanced"><summary>Inspect typed plan and checksums</summary>
+          <p><small>Plan SHA-256: <code><?= $escape($result['plan_sha256']) ?></code></small></p>
+          <p>Pre-flight command</p><textarea class="form-control" id="orchestrator-guarded-command" readonly rows="6"><?= $escape($result['preflight']['command']) ?></textarea>
+          <button class="btn btn-default" type="button" data-copy="orchestrator-guarded-command">Copy pre-flight command</button>
+          <button class="btn btn-default" type="button" data-download-command="orchestrator-guarded-command" data-filename="orchestrator-preflight.sh">Download pre-flight</button>
+          <p class="help-block">Command SHA-256: <code><?= $escape($result['preflight']['sha256']) ?></code></p>
+        </details>
       <?php endif; ?>
       <?php if (isset($result['sections'])): ?>
         <div class="table-responsive"><table class="table table-striped">
@@ -125,12 +158,12 @@ $manifest=$engine->collectManifest($profile);
           <?php endforeach; ?></tbody>
         </table></div>
       <?php endif; ?>
-      <details><summary>Inspect evidence and action candidates</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><?= $escape(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)) ?></pre></details>
+      <details class="orchestrator-advanced"><summary>Inspect raw evidence and action candidates</summary><pre class="orchestrator-evidence"><?= $escape(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)) ?></pre></details>
+      </div></section>
     <?php endif; ?>
     <?php if ($export!==''): ?>
       <textarea id="orchestrator-export" hidden readonly><?= $escape($export) ?></textarea>
       <button type="button" class="btn btn-primary" id="orchestrator-download">Download validated capture (.json)</button>
     <?php endif; ?>
-  </div>
 </div>
 <script src="modules/orchestrator/assets/js/workbench.js"></script>

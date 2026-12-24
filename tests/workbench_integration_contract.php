@@ -82,6 +82,13 @@ try {
 
     $html=$makeRequest('GET',[]);
     contractCheck(strpos($html,'id="orchestrator-workbench"')!==false && strpos($html,'Generate inspection command')!==false,'actual view renders initial workbench');
+    contractCheck(strpos($html,'Capture')!==false && strpos($html,'Compare')!==false && strpos($html,'Reconcile')!==false && strpos($html,'Verify')!==false
+        && strpos($html,'stage-capture')<strpos($html,'stage-compare') && strpos($html,'stage-compare')<strpos($html,'stage-reconcile') && strpos($html,'stage-reconcile')<strpos($html,'stage-verify'),
+        'workbench presents Capture, Compare, Reconcile and Verify in order');
+    contractCheck(strpos($html,'fwconsole orchestrator capture --profile=all')!==false && strpos($html,'web interface does not run collectors')!==false,
+        'preferred local CLI capture is explicit and web collection stays disabled');
+    contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Alternative: generate a portable inspection script')!==false
+        && strpos($html,'orchestrator-local-capture-command')!==false,'verbose script generation is secondary to local capture');
     contractCheck(strpos($html,'name="orchestrator_token" value="'.$csrf.'"')!==false,'initial render includes simulated session CSRF token');
 
     $html=$makeRequest('POST',$post('compare','invalid-token',$reference,$target));
@@ -99,6 +106,9 @@ try {
     $html=$makeRequest('POST',$post('reconcile',$csrf,$extensionReference,$target));
     contractCheck(strpos($html,'Download typed plan')!==false && strpos($html,'candidate operations')!==false,'actual view renders reconciliation plan from synthetic captures');
     contractCheck(strpos($html,'Corrective execution is disabled.')!==false,'rendered plan preserves no-write safeguard');
+    contractCheck(strpos($html,'<details class="orchestrator-advanced"><summary>Inspect typed plan and checksums')!==false
+        && strpos($html,'<details class="orchestrator-advanced"><summary>Inspect raw evidence and action candidates')!==false,
+        'plan commands, checksums and raw evidence are expandable');
 
     $unsafe=signCapture(json_decode($reference,true,16,JSON_THROW_ON_ERROR));
     $unsafe['sections']['extensions'][0][1]='<script>alert(1)</script>';

@@ -6,6 +6,13 @@
     const byId = id => document.getElementById(id);
     const status = byId('orchestrator-file-status');
     const generations = new WeakMap();
+    const profile = byId('orchestrator-profile');
+    const localCaptureCommand = byId('orchestrator-local-capture-command');
+    if (profile && localCaptureCommand) {
+        profile.addEventListener('change', () => {
+            localCaptureCommand.value = localCaptureCommand.dataset.commandPrefix + profile.value;
+        });
+    }
     const load = async (file, target) => {
         const generation = (generations.get(target) || 0) + 1;
         generations.set(target, generation);
