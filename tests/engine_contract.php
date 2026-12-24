@@ -55,6 +55,7 @@ check(count($plan['candidates'])===2 && count($plan['preserve'])===2,'typed exte
 check($plan['commands']===[] && $plan['preflight']['guarded'],'review-only plan, guarded read-only pre-flight');
 check($plan['candidates'][0]['resource']==='extensions' && $plan['candidates'][1]['depends_on']===[$plan['candidates'][0]['id']],'extension precedes attached device');
 check($plan['candidates'][0]['provisioning_draft']['kind']==='create_pjsip_extension','typed extension provisioning draft');
+check($plan['candidates'][0]['provisioning_draft']['execution_enabled']===false,'native extension execution draft remains disconnected from planner');
 $missingDeviceReference=$original;
 $missingDeviceReference['sections']['devices'][]=['999','pjsip','999','fixed','',''];
 $missingDeviceReference=signFixture($missingDeviceReference);

@@ -1,11 +1,12 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.5 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.6 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 
 - The new capture CLI contract passes seven checks using a fake PHP executable; it never runs the real collector or contacts a database.
-- The engine contract passes 67 checks, command-generation contract passes 32 checks, and the 0.1.5 workbench integration contract passes 38 checks, covering capture feedback/download, reference import guidance, missing/malformed reference and target data for Compare and Reconcile, and input retention. Tests use synthetic captures and a fake engine; they do not run the collector or connect to a PBX database.
+- The engine contract passes 68 checks, command-generation contract passes 32 checks, and the 0.1.5 workbench integration contract passes 38 checks, covering capture feedback/download, reference import guidance, missing/malformed reference and target data for Compare and Reconcile, and input retention. Tests use synthetic captures and a fake engine; they do not run the collector or connect to a PBX database.
+- The native extension adapter contract uses mocked Core methods and covers create success, just-in-time identity conflicts, Core validation/import failures, unsupported/replacement input, prerequisite failures, malformed target identities, secure secret non-disclosure and mandatory post-operation verification. It performs no real import and contacts no PBX.
 - Modified engine, CLI command and contract test pass `php -l` in the current development environment (PHP 8.4.29).
 
 ## Passed locally
@@ -29,6 +30,8 @@ This verifies the listed development path only. No private hostname, IP address 
 ## Not verified
 
 - FreePBX/PBXact 16 integration, PHP 7.4 runtime compatibility, and production readiness.
+- Native extension adapter behavior on actual Core 16/17, including Core return semantics, import side effects, race behavior, rollback and post-operation verification. The reported FreePBX 17 GUI capture result is not evidence that native extension execution was tested.
+- Credential delivery/provisioning and Core-side secret logging/storage for the proposed extension adapter; credential field behavior must be verified before any real execution.
 - Live GUI import/comparison/reconciliation, browser visual/button contrast, and GUI handling of missing/malformed captures; corrective operations and runtime call-flow.
 - Further session/access-path coverage beyond the specific Admin render and CLI discovery/help checks listed above.
 - Native PHP collector behavior against MariaDB/MySQL, including PDO behavior, grants, transactions, schema compatibility, timeouts and read-only enforcement on a live PBX.
