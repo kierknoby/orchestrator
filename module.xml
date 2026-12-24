@@ -2,13 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.6</version>
+  <version>0.1.7</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
-  *0.1.6 Experimental module* Adds an isolated create-only native extension adapter; execution remains unavailable through GUI/CLI.
+  *0.1.7 Experimental module* Adds a non-executing sealed-plan correction pre-flight gate for one fixed PJSIP extension/device creation pair.
   </changelog>
   <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
   <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>

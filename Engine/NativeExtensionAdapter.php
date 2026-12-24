@@ -2,6 +2,10 @@
 declare(strict_types=1);
 namespace FreePBX\modules\Orchestrator\Engine;
 
+require_once __DIR__.'/ConfigurationCapture.php';
+require_once __DIR__.'/PlanManifest.php';
+require_once __DIR__.'/ExpectedState.php';
+
 /**
  * Prepare a narrow, create-only PJSIP extension draft for the native Core importer.
  * Upstream Core 16/17 exposes bulkhandlerValidate and bulkhandlerImport.
@@ -13,6 +17,138 @@ namespace FreePBX\modules\Orchestrator\Engine;
 final class NativeExtensionAdapter
 {
     private const REQUIRED_PREREQUISITES=['target_identity','target_freshness','target_driver','feature_conflict_check','voicemail_emergency_review','backup_rollback'];
+
+    /**
+     * Approve a sealed plan for an external review step only; this method never writes.
+     * The supplied target must be a normalized ConfigurationCapture result.
+     */
+    public static function preflight(array $plan,array $freshTarget): array
+    {
+        try {
+            if (strlen(ConfigurationCapture::encode($plan))>CommandCompiler::MAX_BYTES) {
+                return ['status'=>'rejected_preflight','execution_enabled'=>false,'reason'=>'Plan exceeds the supported size limit.'];
+            }
+            return self::checkPreflight($plan,$freshTarget);
+        } catch (\Throwable $error) {
+            return ['status'=>'rejected_preflight','execution_enabled'=>false,'reason'=>'Plan or target evidence is malformed.'];
+        }
+    }
+
+    private static function checkPreflight(array $plan,array $freshTarget): array
+    {
+        $reject=static function(string $reason):array {
+            return ['status'=>'rejected_preflight','execution_enabled'=>false,'reason'=>$reason];
+        };
+        try { $freshTarget=(new ConfigurationCapture(new CommandCompiler()))->parse(ConfigurationCapture::encode($freshTarget)); }
+        catch (\Throwable $error) { return $reject('Fresh target capture is invalid.'); }
+        if (!PlanManifest::verify($plan) || ($plan['status']??null)!=='review_only'
+            || ($plan['commands']??null)!==[] || !is_string($plan['target']??null)
+            || !is_array($plan['target_precondition']??null) || !is_array($plan['candidates']??null)
+            || !is_array($plan['expected_configuration_hashes']??null)
+            || !is_array($plan['projection_issues']??null) || !is_array($plan['validation_issues']??null)) {
+            return $reject('Plan is unsealed, blocked, malformed, or contains executable operations.');
+        }
+        foreach (array_merge($plan['projection_issues'],$plan['validation_issues']) as $issue) {
+            if (is_array($issue) && ($issue['severity']??null)==='block') {
+                return $reject('Plan contains a blocking validation or projection issue.');
+            }
+        }
+        $precondition=$plan['target_precondition'];
+        if (($freshTarget['schema']??null)!==2 || !is_string($freshTarget['source']??null)
+            || !is_string($freshTarget['profile']??null) || !is_string($freshTarget['captured_at']??null)
+            || !is_array($freshTarget['sections']??null) || !is_array($freshTarget['hashes']??null)
+            || ($plan['target']??null)!==$freshTarget['source']
+            || ($precondition['profile']??null)!==$freshTarget['profile']
+            || !is_array($precondition['hashes']??null) || $precondition['hashes']!==$freshTarget['hashes']) {
+            return $reject('Fresh target identity, profile, or configuration hashes differ from the sealed precondition.');
+        }
+        if (!isset($freshTarget['sections']['extensions'],$freshTarget['sections']['devices'],$freshTarget['sections']['pending_reload'])) {
+            return $reject('Fresh target capture lacks required extension, device, or Apply Config evidence.');
+        }
+        $captureHashes=[];
+        foreach ($freshTarget['sections'] as $section=>$rows) {
+            if (!is_string($section) || !is_array($rows)) { return $reject('Fresh target capture is malformed.'); }
+            $captureHashes[$section]=hash('sha256',ConfigurationCapture::encode($rows));
+        }
+        if ($captureHashes!==$freshTarget['hashes']) {
+            return $reject('Fresh target capture does not match its own configuration hash manifest.');
+        }
+        $pending=$freshTarget['sections']['pending_reload'];
+        if ($pending!==[['false']] && $pending!==[['0']]) {
+            return $reject('Apply Config is pending or its state is unknown.');
+        }
+        $beforeTime=strtotime((string)($precondition['captured_at']??''));
+        $freshTime=strtotime($freshTarget['captured_at']); $now=time();
+        if ($beforeTime===false || $freshTime===false || $beforeTime>$now || $now-$beforeTime>900
+            || $freshTime<=$beforeTime || $freshTime>$now || $now-$freshTime>900) {
+            return $reject('Plan or target capture is stale, future-dated, or not newer than the plan.');
+        }
+        if (count($plan['candidates'])!==2) {
+            return $reject('Only one supported extension/device creation pair is eligible.');
+        }
+
+        $extensionCandidate=null; $deviceCandidate=null;
+        foreach ($plan['candidates'] as $candidate) {
+            if (!is_array($candidate)) { return $reject('Plan candidate records are malformed.'); }
+            if (($candidate['resource']??null)==='extensions') {
+                if ($extensionCandidate!==null) { return $reject('Plan contains extra extension operations.'); }
+                $extensionCandidate=$candidate;
+            } elseif (($candidate['resource']??null)==='devices') {
+                if ($deviceCandidate!==null) { return $reject('Plan contains extra device operations.'); }
+                $deviceCandidate=$candidate;
+            } else {
+                return $reject('Plan contains unsupported operations.');
+            }
+        }
+        if ($extensionCandidate===null || $deviceCandidate===null
+            || !self::isCreateCandidate($extensionCandidate) || !self::isCreateCandidate($deviceCandidate)
+            || ($extensionCandidate['identity']??null)!==[$extensionCandidate['desired'][0]??null]
+            || ($deviceCandidate['identity']??null)!==[$deviceCandidate['desired'][0]??null]
+            || !array_key_exists('expected_target',$extensionCandidate) || $extensionCandidate['expected_target']!==null
+            || !array_key_exists('expected_target',$deviceCandidate) || $deviceCandidate['expected_target']!==null
+            || ($extensionCandidate['depends_on']??null)!==[]
+            || ($deviceCandidate['depends_on']??null)!==[$extensionCandidate['id']??null]) {
+            return $reject('Plan does not contain the supported extension/device dependency pair.');
+        }
+        $extension=$extensionCandidate['desired']; $device=$deviceCandidate['desired'];
+        if (!is_array($extension) || !is_array($device) || !self::isList($extension) || !self::isList($device)
+            || ($extensionCandidate['provisioning_draft']??null)!==self::prepare($extension,$device,$freshTarget)) {
+            return $reject('Structured extension/device records do not reproduce the supported create-only draft.');
+        }
+        $extensionId=hash('sha256',ConfigurationCapture::encode(['extensions',ConfigurationCapture::encode($extensionCandidate['identity']),null,$extension]));
+        $deviceId=hash('sha256',ConfigurationCapture::encode(['devices',ConfigurationCapture::encode($deviceCandidate['identity']),null,$device]));
+        if (($extensionCandidate['id']??null)!==$extensionId || ($deviceCandidate['id']??null)!==$deviceId) {
+            return $reject('Candidate identities do not match their structured records.');
+        }
+        try {
+            $projection=ExpectedState::project($freshTarget,$plan['candidates'],$plan['trunk_roles']??[]);
+        } catch (\Throwable $error) {
+            return $reject('Expected outcome cannot be reproduced from the fresh target.');
+        }
+        foreach ($projection['issues'] as $issue) {
+            if (($issue['severity']??null)==='block') { return $reject('Expected outcome fails configuration validation.'); }
+        }
+        if ($projection['hashes']!==$plan['expected_configuration_hashes']) {
+            return $reject('Expected outcome is modified or fails validation against the fresh target.');
+        }
+        return ['status'=>'approval_ready','execution_enabled'=>false,'target'=>$freshTarget['source'],
+            'profile'=>$freshTarget['profile'],'extension'=>$extension[0],'operations'=>2,
+            'plan_sha256'=>$plan['plan_sha256'],'target_hashes'=>$freshTarget['hashes'],
+            'expected_configuration_hashes'=>$projection['hashes'],
+            'message'=>'Pre-flight passed. This result is for explicit human approval only; no operation was executed.'];
+    }
+
+    private static function isCreateCandidate(array $candidate): bool
+    {
+        return ($candidate['operation']??null)==='create_candidate'
+            && ($candidate['state']??null)==='not_executable'
+            && is_string($candidate['id']??null) && preg_match('/^[a-f0-9]{64}$/D',$candidate['id'])===1;
+    }
+
+    private static function isList(array $values): bool
+    {
+        return $values===[] || array_keys($values)===range(0,count($values)-1);
+    }
 
     public static function prepare(array $extension,array $device,array $target): ?array
     {

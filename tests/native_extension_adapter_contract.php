@@ -2,8 +2,12 @@
 declare(strict_types=1);
 
 require __DIR__.'/../Engine/NativeExtensionAdapter.php';
+require __DIR__.'/../Engine/OrchestrationEngine.php';
 
 use FreePBX\modules\Orchestrator\Engine\NativeExtensionAdapter;
+use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
+use FreePBX\modules\Orchestrator\Engine\PlanManifest;
+use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 
 final class MockExtensionCore
 {
@@ -58,6 +62,33 @@ function invokeAdapter(MockExtensionCore $core,array $identity,?array $prerequis
     return [$result,$checks];
 }
 function verifiedPostState(string $extension):bool { return $extension==='999'; }
+
+function resignCapture(array $capture):array
+{
+    foreach ($capture['sections'] as $name=>$rows) {
+        usort($rows,static function($a,$b){return strcmp(ConfigurationCapture::encode($a),ConfigurationCapture::encode($b));});
+        $capture['sections'][$name]=$rows;
+        $capture['hashes'][$name]=hash('sha256',ConfigurationCapture::encode($rows));
+    }
+    return $capture;
+}
+
+function preflightFixtures():array
+{
+    $engine=new OrchestrationEngine();
+    $target=$engine->import((string)file_get_contents(__DIR__.'/fixtures/target.json'));
+    $target['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-30);
+    $reference=$target;
+    $reference['sections']['extensions'][]=['999','Preflight Test','','novm'];
+    $reference['sections']['devices'][]=['999','pjsip','999','fixed','',''];
+    $reference=resignCapture($reference);
+    $target=resignCapture($target);
+    $referenceInput=ConfigurationCapture::encode($reference);
+    $targetInput=ConfigurationCapture::encode($target);
+    $plan=$engine->plan($referenceInput,$targetInput);
+    $target['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z');
+    return [$plan,$target,$engine];
+}
 
 $core=new MockExtensionCore();
 [$success,$identityChecks]=invokeAdapter($core,['user_exists'=>false,'device_exists'=>false,'device_user_exists'=>false]);
@@ -155,5 +186,50 @@ $input=fixture(); $input['target']['sections']['devices'][]=[];
 $result=NativeExtensionAdapter::execute($core,$input['extension'],$input['device'],$input['target'],static function(){return ['user_exists'=>false,'device_exists'=>false,'device_user_exists'=>false];},prerequisites(),'verifiedPostState');
 adapterCheck($result['status']==='rejected_unsupported_or_conflict' && $core->calls===[],
     'malformed target identity rows are rejected without warnings or Core calls');
+
+[$approvedPlan,$freshTarget]=preflightFixtures();
+$approval=NativeExtensionAdapter::preflight($approvedPlan,$freshTarget);
+adapterCheck($approval['status']==='approval_ready' && $approval['execution_enabled']===false
+    && $approval['operations']===2 && $approval['extension']==='999',
+    'sealed single-pair plan and fresh unchanged target produce approval-ready non-executable result');
+$mutatedPlan=$approvedPlan; $mutatedPlan['candidates'][0]['desired'][1]='Tampered';
+adapterCheck(NativeExtensionAdapter::preflight($mutatedPlan,$freshTarget)['status']==='rejected_preflight',
+    'modified sealed plan is rejected');
+$staleTarget=$freshTarget; $staleTarget['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-901);
+adapterCheck(NativeExtensionAdapter::preflight($approvedPlan,$staleTarget)['status']==='rejected_preflight',
+    'stale fresh-target capture is rejected');
+$stalePlan=$approvedPlan; $stalePlan['target_precondition']['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-901); $stalePlan=PlanManifest::seal($stalePlan);
+adapterCheck(NativeExtensionAdapter::preflight($stalePlan,$freshTarget)['status']==='rejected_preflight',
+    'stale plan precondition is rejected');
+$wrongTarget=$freshTarget; $wrongTarget['source']='other-pbx'; $wrongTarget=resignCapture($wrongTarget);
+adapterCheck(NativeExtensionAdapter::preflight($approvedPlan,$wrongTarget)['status']==='rejected_preflight',
+    'target identity changes are rejected');
+$driftedTarget=$freshTarget; $driftedTarget['sections']['extensions'][]=['888','Drift','','novm']; $driftedTarget=resignCapture($driftedTarget);
+adapterCheck(NativeExtensionAdapter::preflight($approvedPlan,$driftedTarget)['status']==='rejected_preflight',
+    'changed target configuration hashes are rejected');
+$pendingTarget=$freshTarget; $pendingTarget['sections']['pending_reload']=[['true']]; $pendingTarget=resignCapture($pendingTarget);
+adapterCheck(NativeExtensionAdapter::preflight($approvedPlan,$pendingTarget)['status']==='rejected_preflight',
+    'pending Apply Config blocks approval readiness');
+$extraOperation=$approvedPlan; $extraOperation['candidates'][]=$extraOperation['candidates'][0]; $extraOperation=PlanManifest::seal($extraOperation);
+adapterCheck(NativeExtensionAdapter::preflight($extraOperation,$freshTarget)['status']==='rejected_preflight',
+    'additional operations in a resealed plan are rejected');
+$applyCommandPlan=$approvedPlan; $applyCommandPlan['commands']=['fwconsole reload']; $applyCommandPlan=PlanManifest::seal($applyCommandPlan);
+adapterCheck(NativeExtensionAdapter::preflight($applyCommandPlan,$freshTarget)['status']==='rejected_preflight',
+    'plan with an Apply Config or other command is rejected');
+$blockedPlan=$approvedPlan; $blockedPlan['status']='blocked_review_required'; $blockedPlan=PlanManifest::seal($blockedPlan);
+adapterCheck(NativeExtensionAdapter::preflight($blockedPlan,$freshTarget)['status']==='rejected_preflight',
+    'blocked plans are rejected');
+$blockedIssuePlan=$approvedPlan; $blockedIssuePlan['validation_issues'][]=['severity'=>'block','code'=>'synthetic']; $blockedIssuePlan=PlanManifest::seal($blockedIssuePlan);
+adapterCheck(NativeExtensionAdapter::preflight($blockedIssuePlan,$freshTarget)['status']==='rejected_preflight',
+    'sealed plan carrying blocking validation issues is rejected');
+$wrongDependency=$approvedPlan; $wrongDependency['candidates'][1]['depends_on']=[]; $wrongDependency=PlanManifest::seal($wrongDependency);
+adapterCheck(NativeExtensionAdapter::preflight($wrongDependency,$freshTarget)['status']==='rejected_preflight',
+    'missing extension-to-device dependency is rejected');
+$changedExpected=$approvedPlan; $changedExpected['expected_configuration_hashes']['extensions']=str_repeat('0',64); $changedExpected=PlanManifest::seal($changedExpected);
+adapterCheck(NativeExtensionAdapter::preflight($changedExpected,$freshTarget)['status']==='rejected_preflight',
+    'modified expected outcome is rejected');
+$captureWithoutApply=$freshTarget; unset($captureWithoutApply['sections']['pending_reload']); $captureWithoutApply=resignCapture($captureWithoutApply);
+adapterCheck(NativeExtensionAdapter::preflight($approvedPlan,$captureWithoutApply)['status']==='rejected_preflight',
+    'fresh capture without Apply Config evidence is rejected');
 
 echo "$checks native extension adapter contract checks passed; all Core APIs are mocked and no PBX was contacted.\n";
