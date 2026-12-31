@@ -85,7 +85,7 @@ final class RecordingMediaArchiveInspector
             throw new \InvalidArgumentException('Archive file count or selected audio inventory is incomplete.');
         }
         return ['status'=>'archive_valid','configuration_capture'=>$captureEnvelope['capture'],'media_manifest'=>$captureEnvelope['manifest'],
-            'inventory'=>$verified,'files'=>count($entries),'audio_bytes'=>$totalAudio];
+            'inventory'=>$verified,'files'=>count($entries),'audio_bytes'=>$totalAudio,'archive_sha256'=>hash('sha256',$bytes)];
     }
 
     private function parseZip(string $bytes): array
@@ -237,6 +237,7 @@ final class RecordingMediaArchiveInspector
                     if ($variant['status']!=='available') { continue; }
                     $path='audio/'.$verification['language'].'/'.$reference['reference'].'.'.$format;
                     $this->validateAudioPath($path);
+                    if (isset($expected[$path])) { throw new \InvalidArgumentException('Archive manifest contains ambiguous audio dependencies.'); }
                     $expected[$path]=['displayname'=>$recording['displayname'],'reference'=>$reference['reference'],
                         'language'=>$verification['language'],'format'=>$format,'sha256'=>$variant['sha256'],'size_bytes'=>$variant['size_bytes']];
                 }

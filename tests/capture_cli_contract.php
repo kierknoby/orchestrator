@@ -253,6 +253,14 @@ namespace {
             'inspect-media-archive CLI returns validated capture, manifest and checksummed inventory');
         assertContract(strpos($command->arguments['action'],'inspect-media-archive')!==false,
             'CLI advertises inspect-media-archive action');
+        [$status,$output,$command]=invokeCommand('plan-media-import','all',$archivePath);
+        $importPlan=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $importPlan['kind']==='create_only_recording_media_import'
+            && $importPlan['status']==='review_only' && $importPlan['execution_enabled']===false
+            && \FreePBX\modules\Orchestrator\Engine\PlanManifest::verify($importPlan),
+            'plan-media-import CLI emits a sealed create-only review plan with execution disabled');
+        assertContract(strpos($command->arguments['action'],'plan-media-import')!==false,
+            'CLI advertises plan-media-import action');
         $malformedArchivePath=$temporary.'/malformed.zip';
         file_put_contents($malformedArchivePath,'not a zip archive');
         [$status,$output]=invokeCommand('inspect-media-archive','all',$malformedArchivePath);

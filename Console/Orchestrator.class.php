@@ -11,13 +11,14 @@ require_once dirname(__DIR__).'/Engine/OrchestrationEngine.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaCaptureWorkflow.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaArchive.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaArchiveInspector.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaImportPlanner.php';
 
 class Orchestrator extends Command
 {
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | inspect-media-archive | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | inspect-media-archive | plan-media-import | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
             ->addArgument('reference',InputArgument::OPTIONAL,'Configuration/media envelope, archive, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture or exclusive output ZIP path')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all','all')
@@ -58,6 +59,28 @@ class Orchestrator extends Command
                 $archivePath=$input->getArgument('reference');
                 if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
                 $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaArchiveInspector())->inspect($archivePath);
+                $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
+                return 0;
+            }
+            if ($action==='plan-media-import') {
+                if ($input->getArgument('target')!==null || $profile!=='all' || $input->getOption('language')!==null
+                    || $input->getOption('format')!==null || $input->getOption('recording') || $input->getOption('authorize-audio-export')
+                    || $extensionOption!==null) {
+                    throw new \InvalidArgumentException('plan-media-import accepts only the archive input path.');
+                }
+                $archivePath=$input->getArgument('reference');
+                if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
+                $freepbx=$GLOBALS['freepbx']??null;
+                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
+                $astVarLibDir=$config->get('ASTVARLIBDIR');
+                if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
+                    throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.');
+                }
+                $targetCapture=$engine->capture('recordings');
+                $soundsDirectory=rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds';
+                $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaImportPlanner())
+                    ->plan($archivePath,$soundsDirectory,$targetCapture);
                 $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
                 return 0;
             }
