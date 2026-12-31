@@ -12,6 +12,40 @@ use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
 use FreePBX\modules\Orchestrator\Engine\RecordingMediaCaptureWorkflow;
 
+final class WorkbenchTestConfig
+{
+    private $directory;
+    public function __construct(string $directory) { $this->directory=$directory; }
+    public function get(string $key) { return $key==='ASTVARLIBDIR'?$this->directory:null; }
+}
+final class WorkbenchTestRecordings
+{
+    public $calls=[];
+    public function addRecording($name,$description,$files,$fcode=0,$fcode_pass='',$fcode_lang='')
+    {
+        $this->calls[]=[$name,$description,$files,$fcode,$fcode_pass,$fcode_lang];
+        return 901;
+    }
+}
+final class WorkbenchTestBmoContainer
+{
+    private $config;
+    private $recordings;
+    public function __construct(string $directory) { $this->config=new WorkbenchTestConfig($directory); $this->recordings=new WorkbenchTestRecordings(); }
+    public function __get(string $name)
+    {
+        if ($name==='Config') { return $this->config; }
+        if ($name==='Recordings') { return $this->recordings; }
+        throw new RuntimeException('Unknown dynamic test BMO service.');
+    }
+}
+final class FreePBX
+{
+    private static $instance;
+    public static function Create() { return self::$instance; }
+    public static function setInstance($instance):void { self::$instance=$instance; }
+}
+
 final class WorkbenchCaptureTestEngine
 {
     private $engine;
@@ -72,12 +106,11 @@ function runWorkbenchWorker(string $requestPath):void
         ?new WorkbenchCaptureTestEngine($request['capture_json'],($request['capture_failure']??false)===true,$request['id_capture_json']??'')
         :new OrchestrationEngine();
     if (isset($request['astvarlibdir'])) {
-        $config=new class($request['astvarlibdir']) {
-            private $directory;
-            public function __construct(string $directory) { $this->directory=$directory; }
-            public function get(string $key) { return $key==='ASTVARLIBDIR'?$this->directory:null; }
-        };
-        $GLOBALS['freepbx']=(object)['Config'=>$config];
+        unset($GLOBALS['freepbx']);
+        FreePBX::setInstance(new WorkbenchTestBmoContainer($request['astvarlibdir']));
+        if (isset($GLOBALS['freepbx']) || isset(FreePBX::Create()->Config) || isset(FreePBX::Create()->Recordings)) {
+            throw new RuntimeException('Test BMO setup unexpectedly exposed globals or isset-visible dynamic services.');
+        }
     }
     $_SERVER['REQUEST_METHOD']=$request['method'];
     $_POST=$request['post'];
@@ -140,9 +173,9 @@ try {
         'workbench exposes dedicated recordings capture and export profile');
     contractCheck(strpos($html,'Media Capture')!==false && strpos($html,'Validate and compare media manifests')!==false,
         'workbench exposes a separate media capture and comparison stage');
-    contractCheck(strpos($html,'0.1.30')!==false && strpos($html,'approve_media_import')===false
+    contractCheck(strpos($html,'0.1.31')!==false && strpos($html,'approve_media_import')===false
         && strpos($html,'approve_recording_registration')===false,
-        'initial workbench renders the 0.1.30 staged workflow without premature approvals');
+        'initial workbench renders the 0.1.31 staged workflow without premature approvals');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false

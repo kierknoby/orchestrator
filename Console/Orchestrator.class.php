@@ -29,7 +29,7 @@ class Orchestrator extends Command
             ->addOption('language',null,InputOption::VALUE_REQUIRED,'Comma-separated language allowlist for capture-media (default: en)')
             ->addOption('format',null,InputOption::VALUE_REQUIRED,'Comma-separated format allowlist for capture-media (default: wav)')
             ->addOption('recording',null,InputOption::VALUE_REQUIRED|InputOption::VALUE_IS_ARRAY,'Exact custom recording display name to include (repeat for multiple)',[])
-            ->addOption('authorize-audio-export',null,InputOption::VALUE_NONE,'Explicitly authorise copying selected custom audio bytes into a local ZIP archive',false)
+            ->addOption('authorize-audio-export',null,InputOption::VALUE_NONE,'Explicitly authorise copying selected custom audio bytes into a local ZIP archive')
             ->addOption('approve',null,InputOption::VALUE_REQUIRED,'Explicitly approve media import by providing the exact sealed plan SHA-256')
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file')
             ->addOption('extension',null,InputOption::VALUE_REQUIRED,'Isolate one missing fixed PJSIP extension and its required device (reconcile only)');
@@ -72,8 +72,7 @@ class Orchestrator extends Command
                 if (!is_string($approval) || !preg_match('/^[a-f0-9]{64}$/D',$approval)) {
                     throw new \InvalidArgumentException('Explicit --approve=<plan-hash> is required.');
                 }
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
                 $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
@@ -98,8 +97,7 @@ class Orchestrator extends Command
                 }
                 $archivePath=$input->getArgument('reference');
                 if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
                 $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
@@ -118,7 +116,10 @@ class Orchestrator extends Command
                     }
                     $plan=json_decode($this->readPlanFile($planPath),true,32,JSON_THROW_ON_ERROR);
                     if (!is_array($plan)) { throw new \InvalidArgumentException('Registration plan must be a JSON object.'); }
-                    $recordingsApi=is_object($freepbx) && isset($freepbx->Recordings)?$freepbx->Recordings:null;
+                    $recordingsApi=$this->freepbxService('Recordings');
+                    if (!is_object($recordingsApi) || !is_callable([$recordingsApi,'addRecording'])) {
+                        throw new \RuntimeException('Native System Recordings service is unavailable.');
+                    }
                     $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingRegistrationExecutor())
                         ->execute($archivePath,$soundsDirectory,$freshTarget,$plan,$approval,$recordingsApi);
                 }
@@ -133,8 +134,7 @@ class Orchestrator extends Command
                 }
                 $archivePath=$input->getArgument('reference');
                 if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
                 $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
@@ -169,8 +169,7 @@ class Orchestrator extends Command
                 }
                 $archivePath=$input->getArgument('reference');
                 if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
                 $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
@@ -196,8 +195,7 @@ class Orchestrator extends Command
                 $formats=$this->selectionList((string)($input->getOption('format')??'wav'),'format');
                 $capture=$engine->capture('recordings');
                 $idCapture=$engine->capture('recording_ids');
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) {
                     throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.');
                 }
@@ -218,8 +216,7 @@ class Orchestrator extends Command
                 }
                 $selected=$input->getOption('recording');
                 if (!is_array($selected) || !$selected || count($selected)>100) { throw new \InvalidArgumentException('Specify 1 to 100 exact --recording display names.'); }
-                $freepbx=$GLOBALS['freepbx']??null;
-                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                $config=$this->freepbxService('Config');
                 if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
                 $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
@@ -299,6 +296,19 @@ class Orchestrator extends Command
             if ($data===false || strlen($data)>2097152) { throw new \InvalidArgumentException('Configuration capture is too large.'); }
             return $data;
         } finally { fclose($handle); }
+    }
+
+    /** Resolve FreePBX BMO services directly; dynamic services need not appear in globals or isset(). */
+    private function freepbxService(string $name)
+    {
+        if (!class_exists('FreePBX') || !is_callable(['FreePBX','Create'])) {
+            throw new \RuntimeException('FreePBX service container is unavailable.');
+        }
+        try { $container=\FreePBX::Create(); }
+        catch (\Throwable $error) { throw new \RuntimeException('FreePBX service container is unavailable.'); }
+        if (!is_object($container)) { throw new \RuntimeException('FreePBX service container is unavailable.'); }
+        try { return $container->{$name}; }
+        catch (\Throwable $error) { throw new \RuntimeException('Required FreePBX service is unavailable.'); }
     }
 
     private function readPlanFile(?string $file): string

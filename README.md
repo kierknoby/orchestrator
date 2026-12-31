@@ -1,4 +1,4 @@
-# Orchestrator 0.1.30
+# Orchestrator 0.1.31
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -8,7 +8,7 @@ Copyright © 2026 20 Telecom Ltd (trading as FreePBX UK). GPL-3.0-or-later. Free
 
 ## Status
 
-**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). FreePBX 17 development integration and native CLI `capture` were verified on Framework 17.0.35, Core 17.0.19, PHP 8.2.37 and MariaDB 10.11.19; results and remaining gaps are recorded in [verification status](docs/TESTING.md). FreePBX 16 and PHP 7.4 runtime compatibility, production readiness, live GUI import/comparison/reconciliation, corrective operations and call-flow remain unverified. The web interface deliberately does not execute collectors. Unsupported or non-transactional schemas fail closed.
+**Experimental and not for production.** The intended targets are FreePBX/PBXact 16 (PHP 7.4 / legacy MariaDB) and 17 (PHP 8.2 / modern MariaDB). FreePBX 17 development integration and native CLI `capture` were verified on Framework 17.0.35, Core 17.0.19, PHP 8.2.37 and MariaDB 10.11.19. A subsequent live BMO check verified that `FreePBX::Create()` provides `Config` and dynamically resolves `Recordings` even when no global FreePBX object exists; the CLI/workbench now use direct BMO service access. A live `fwconsole orchestrator --help` compatibility issue was fixed by omitting the invalid default on Symfony's `VALUE_NONE` flag. Local synthetic media contracts cover archive inspection through approved import, mocked native registration and target ID mapping. These are local contract results, not a live media import test. Live PBX media file installation, registration, checksum verification and resulting recording-ID mapping remain unverified. FreePBX 16 and PHP 7.4 runtime compatibility, production readiness, live GUI import/comparison/reconciliation, corrective operations and call-flow remain unverified. The web interface deliberately does not execute collectors. Unsupported or non-transactional schemas fail closed.
 
 The source targets PHP 7.4 syntax. Portable configuration captures use schema version 2.
 

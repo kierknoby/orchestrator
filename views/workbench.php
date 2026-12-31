@@ -38,6 +38,16 @@ $csrf=$_SESSION['orchestrator_csrf'];
 $mediaWorkflow=$_SESSION['orchestrator_media_workflow']??null;
 $mediaExecutionResult=null; $registrationPlan=null; $registrationResult=null; $recordingIdMapResult=null;
 $mediaArchiveStore=new WorkbenchMediaArchiveStore();
+$freepbxService=static function(string $name) {
+  if (!class_exists('FreePBX') || !is_callable(['FreePBX','Create'])) {
+    throw new RuntimeException('FreePBX service container is unavailable.');
+  }
+  try { $container=\FreePBX::Create(); }
+  catch (Throwable $error) { throw new RuntimeException('FreePBX service container is unavailable.'); }
+  if (!is_object($container)) { throw new RuntimeException('FreePBX service container is unavailable.'); }
+  try { return $container->{$name}; }
+  catch (Throwable $error) { throw new RuntimeException('Required FreePBX service is unavailable.'); }
+};
 $mediaWorkspaceId=hash('sha256',session_id()."\0".$csrf);
 $mediaWorkspace=null;
 if (!isset($_SESSION['orchestrator_media_archives']) || !is_array($_SESSION['orchestrator_media_archives'])) { $_SESSION['orchestrator_media_archives']=[]; }
@@ -115,10 +125,9 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               }
               $languages=explode(',',$_POST['media_languages']);
               $formats=explode(',',$_POST['media_formats']);
-              $freepbx=isset($GLOBALS['freepbx']) && is_object($GLOBALS['freepbx']) && isset($GLOBALS['freepbx']->Config)
-                ?$GLOBALS['freepbx']->Config:null;
-              if (!is_object($freepbx) || !method_exists($freepbx,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
-              $astVarLibDir=$freepbx->get('ASTVARLIBDIR');
+              $config=$freepbxService('Config');
+              if (!is_object($config) || !method_exists($config,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
+              $astVarLibDir=$config->get('ASTVARLIBDIR');
               if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
                 throw new RuntimeException('Local media configuration is unavailable.');
               }
@@ -166,10 +175,9 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $mediaWorkspace=$workspace;
               if (count($_SESSION['orchestrator_media_archives'])>=3) { throw new InvalidArgumentException('Download or expire a staged archive before creating another.'); }
               $mediaArchiveName=basename($store->newArchivePath($workspace,'export'));
-              $freepbx=isset($GLOBALS['freepbx']) && is_object($GLOBALS['freepbx']) && isset($GLOBALS['freepbx']->Config)
-                ?$GLOBALS['freepbx']->Config:null;
-              if (!is_object($freepbx) || !method_exists($freepbx,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
-              $astVarLibDir=$freepbx->get('ASTVARLIBDIR');
+              $config=$freepbxService('Config');
+              if (!is_object($config) || !method_exists($config,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
+              $astVarLibDir=$config->get('ASTVARLIBDIR');
               if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) { throw new RuntimeException('Local media configuration is unavailable.'); }
               (new RecordingMediaArchive())->export($mediaTarget,rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',array_values($selected),$workspace.DIRECTORY_SEPARATOR.$mediaArchiveName,true);
               $_SESSION['orchestrator_media_archives'][$mediaArchiveName]=['created_at'=>time(),'purpose'=>'export'];
@@ -192,10 +200,9 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $mediaUploadName=$store->storeUpload($upload['tmp_name'],$upload['error'],$upload['size'],$workspace);
               try {
                 $inspection=(new RecordingMediaArchiveInspector())->inspect($store->resolve($workspace,$mediaUploadName));
-                $freepbx=isset($GLOBALS['freepbx']) && is_object($GLOBALS['freepbx']) && isset($GLOBALS['freepbx']->Config)
-                  ?$GLOBALS['freepbx']->Config:null;
-                if (!is_object($freepbx) || !method_exists($freepbx,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
-                $astVarLibDir=$freepbx->get('ASTVARLIBDIR');
+                $config=$freepbxService('Config');
+                if (!is_object($config) || !method_exists($config,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
+                $astVarLibDir=$config->get('ASTVARLIBDIR');
                 if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) { throw new RuntimeException('Local media configuration is unavailable.'); }
                 $freshRecordings=$engine->capture('recordings');
                 $freshParsed=$engine->import($freshRecordings);
@@ -233,10 +240,9 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $workspace=$mediaWorkspace??$store->directory($mediaWorkspaceId); $mediaWorkspace=$workspace;
               $archivePath=$store->resolve($workspace,$mediaWorkflow['archive_name']);
               (new RecordingMediaArchiveInspector())->inspect($archivePath);
-              $freepbx=isset($GLOBALS['freepbx']) && is_object($GLOBALS['freepbx']) && isset($GLOBALS['freepbx']->Config)
-                ?$GLOBALS['freepbx']->Config:null;
-              if (!is_object($freepbx) || !method_exists($freepbx,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
-              $astVarLibDir=$freepbx->get('ASTVARLIBDIR');
+              $config=$freepbxService('Config');
+              if (!is_object($config) || !method_exists($config,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
+              $astVarLibDir=$config->get('ASTVARLIBDIR');
               if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) { throw new RuntimeException('Local media configuration is unavailable.'); }
               $soundsDirectory=rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds';
               $freshRecordings=$engine->capture('recordings');
@@ -270,13 +276,15 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $workspace=$mediaWorkspace??$store->directory($mediaWorkspaceId); $mediaWorkspace=$workspace;
               $archivePath=$store->resolve($workspace,$mediaWorkflow['archive_name']);
               (new RecordingMediaArchiveInspector())->inspect($archivePath);
-              $freepbx=$GLOBALS['freepbx']??null;
-              $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+              $config=$freepbxService('Config');
               if (!is_object($config) || !method_exists($config,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
               $astVarLibDir=$config->get('ASTVARLIBDIR');
               if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) { throw new RuntimeException('Local media configuration is unavailable.'); }
               $targetCapture=$engine->capture('recordings');
-              $recordingsApi=is_object($freepbx) && isset($freepbx->Recordings)?$freepbx->Recordings:null;
+              $recordingsApi=$freepbxService('Recordings');
+              if (!is_object($recordingsApi) || !is_callable([$recordingsApi,'addRecording'])) {
+                throw new RuntimeException('Native System Recordings service is unavailable.');
+              }
               $registrationResult=(new RecordingRegistrationExecutor())->execute($archivePath,
                 rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',$targetCapture,
                 $mediaWorkflow['registration_plan'],$_POST['approved_registration_plan'],$recordingsApi);
@@ -416,7 +424,7 @@ try {
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.30 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.31 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>

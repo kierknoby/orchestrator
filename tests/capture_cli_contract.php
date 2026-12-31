@@ -14,7 +14,14 @@ namespace Symfony\Component\Console\Command {
         public function setName(string $name):self { $this->name=$name; return $this; }
         public function setDescription(string $description):self { $this->description=$description; return $this; }
         public function addArgument(string $name,$mode,string $description):self { $this->arguments[$name]=$description; return $this; }
-        public function addOption(string $name,?string $shortcut=null,?int $mode=null,string $description='',$default=null):self { $this->options[$name]=$default; $this->optionDescriptions[$name]=$description; $this->optionDefaults[$name]=$default; return $this; }
+        public function addOption(string $name,?string $shortcut=null,?int $mode=null,string $description='',$default=null):self
+        {
+            if ($mode!==null && ($mode&self::OPTION_VALUE_NONE)===self::OPTION_VALUE_NONE && func_num_args()>=5) {
+                throw new \LogicException('Cannot set a default value when using InputOption::VALUE_NONE mode.');
+            }
+            $this->options[$name]=$default; $this->optionDescriptions[$name]=$description; $this->optionDefaults[$name]=$default; return $this;
+        }
+        private const OPTION_VALUE_NONE=8;
     }
 }
 namespace Symfony\Component\Console\Input {
@@ -48,9 +55,23 @@ namespace {
     }
     final class ContractFreePbx
     {
-        public $Config;
-        public $Recordings;
-        public function __construct(string $directory) { $this->Config=new ContractFreePbxConfig($directory); $this->Recordings=new ContractRecordingsApi(); }
+        private $directory;
+        private $recordings;
+        public function __construct(string $directory) { $this->directory=$directory; $this->recordings=new ContractRecordingsApi(); }
+        public function __get(string $name)
+        {
+            if ($name==='Config') { return new ContractFreePbxConfig($this->directory); }
+            if ($name==='Recordings') { return $this->recordings; }
+            throw new RuntimeException('Unknown dynamic FreePBX service.');
+        }
+        public function hasRecordingCalls():bool { return $this->recordings->calls!==[]; }
+        public function recordingCalls():array { return $this->recordings->calls; }
+    }
+    final class FreePBX
+    {
+        private static $instance;
+        public static function Create() { return self::$instance; }
+        public static function setInstance($instance):void { self::$instance=$instance; }
     }
 }
 namespace {
@@ -80,6 +101,23 @@ namespace {
         if (!$condition) { throw new RuntimeException('FAIL: '.$message); }
         echo "PASS: $message\n";
     }
+    function assertValueNoneDefaultRejected():void
+    {
+        $command=new \Symfony\Component\Console\Command\Command();
+        try {
+            $command->addOption('invalid-boolean',null,\Symfony\Component\Console\Input\InputOption::VALUE_NONE,
+                'Synthetic invalid declaration',false);
+            throw new RuntimeException('Mock Symfony accepted an explicit VALUE_NONE default.');
+        } catch (\LogicException $expected) {
+            assertContract(strpos($expected->getMessage(),'Cannot set a default value')!==false,
+                'mock Symfony rejects explicit defaults for VALUE_NONE boolean options');
+        }
+        $orchestrator=new Orchestrator();
+        $configure=new ReflectionMethod($orchestrator,'configure'); $configure->setAccessible(true); $configure->invoke($orchestrator);
+        assertContract(array_key_exists('authorize-audio-export',$orchestrator->options)
+            && $orchestrator->options['authorize-audio-export']===null,
+            'Orchestrator configures its VALUE_NONE authorization flag without a default');
+    }
     function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null,?string $extension=null,array $extraOptions=[]):array
     {
         $command=new Orchestrator();
@@ -103,6 +141,7 @@ namespace {
     if (!mkdir($temporary,0700)) { throw new RuntimeException('Unable to create isolated test directory.'); }
     $originalPath=getenv('PATH')?:'/usr/bin:/bin';
     try {
+        assertValueNoneDefaultRejected();
         $reference=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
         $capturePath=$temporary.'/fixture.json';
         file_put_contents($capturePath,$reference);
@@ -202,7 +241,11 @@ namespace {
         foreach (['welcome-main','welcome-alt'] as $name) {
             file_put_contents($soundsRoot.'/sounds/en_US/custom/'.$name.'.wav','synthetic en_US '.$name);
         }
-        $GLOBALS['freepbx']=new \ContractFreePbx($soundsRoot);
+        unset($GLOBALS['freepbx']);
+        \FreePBX::setInstance(new \ContractFreePbx($soundsRoot));
+        assertContract(!isset($GLOBALS['freepbx']) && !isset(\FreePBX::Create()->Config)
+            && !isset(\FreePBX::Create()->Recordings),
+            'CLI integration resolves dynamic BMO services without globals or isset-visible properties');
         $mediaRecordingCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
         $mediaRecordingCapture['captured_at']=gmdate('Y-m-d\TH:i:s\Z');
         $mediaRecordingCapture=signCapture($mediaRecordingCapture);
@@ -357,7 +400,7 @@ namespace {
         [$status,$output,$command]=invokeCommand('apply-recording-registration','all',$registrationArchivePath,$registrationPlanPath,null,
             ['approve'=>str_repeat('0',64)]);
         assertContract($status===1 && strpos($output,'matching explicit approval')!==false
-            && $GLOBALS['freepbx']->Recordings->calls===[],
+            && \FreePBX::Create()->recordingCalls()===[],
             'registration executor rejects mismatched approval before native API invocation');
         [$status,$output,$command]=invokeCommand('apply-recording-registration','all',$registrationArchivePath,$registrationPlanPath,null,
             ['approve'=>$registrationPlan['plan_sha256']]);
@@ -366,7 +409,7 @@ namespace {
             && $registrationResult['recording_ids']['After Hours']===501
             && $registrationResult['blocked'][0]['displayname']==='Welcome'
             && $registrationResult['apply_config_pending']===true && $registrationResult['reload_triggered']===false
-            && $GLOBALS['freepbx']->Recordings->calls===[['After Hours','After-hours greeting','custom/after-01&custom/after-02',0,'','en']],
+            && \FreePBX::Create()->recordingCalls()===[['After Hours','After-hours greeting','custom/after-01&custom/after-02',0,'','en']],
             'registration uses native addRecording with reference string, fcode disabled, empty password, and returns allocated IDs without reload');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshRegistrationCapturePath);
         $applyDestination=$soundsRoot.'/sounds/en/custom/after-02.wav';
@@ -547,5 +590,6 @@ namespace {
         };
         $remove($temporary);
         unset($GLOBALS['freepbx']);
+        \FreePBX::setInstance(null);
     }
 }

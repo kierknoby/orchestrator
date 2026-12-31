@@ -1,0 +1,9 @@
+# Synthetic Media Capture smoke archive
+
+Generate a uniquely named synthetic recording archive at an explicitly selected absolute path outside this repository using `php tests/generate_media_capture_smoke_archive.php /var/tmp/orchestrator-smoke.zip`.
+
+php tests/generate_media_capture_smoke_archive.php /var/tmp/orchestrator-smoke.zip
+
+The parent directory must already exist, must not be a symlink, and must not be group/world writable. The output path must not exist; the exporter uses exclusive creation and never overwrites. Optional arguments choose an exact recording display name and a positive source recording ID in the signed MariaDB `INT` range (1–2147483647). The generator creates a valid 100 ms silent PCM WAV, runs the actual `ConfigurationCapture`, recording-ID capture, `RecordingMediaCaptureWorkflow`, `RecordingMediaManifest`, and `RecordingMediaArchive` engines, prints the ZIP filename, SHA-256, recording name and source ID, then removes its temporary sounds tree. The generated ZIP remains at the requested output path. The validated regenerated sample is `orchestrator-smoke-signed-int.zip` (SHA-256 `20d9205b8d5eb535327bddbf8c6b2196da9dc9f7bf48322c6a42c32b8b5f850a`), recording `Smoke Recording 20261231-143233-450048`, source ID `1810272094`, at `/tmp/orchestrator-media-smoke-20261231/orchestrator-smoke-signed-int.zip` outside the repository. The older `orchestrator-smoke-second.zip` sample used an out-of-range ID and should not be used.
+
+Run the synthetic end-to-end integration contract with `php tests/media_capture_end_to_end_contract.php`. It checks archive inspection, sealed import planning, rejection of incorrect approvals, create-only installation and checksum verification, separate native registration through a mock API, and fresh target ID mapping. It makes no PBX, database, network, or external API calls.
