@@ -17,6 +17,7 @@ $ivrFile=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
 $queuesFile=(string)file_get_contents(__DIR__.'/fixtures/queues.json');
 $announcementsFile=(string)file_get_contents(__DIR__.'/fixtures/announcements.json');
 $timeconditionsFile=(string)file_get_contents(__DIR__.'/fixtures/timeconditions.json');
+$recordingsFile=(string)file_get_contents(__DIR__.'/fixtures/recordings.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -354,6 +355,48 @@ foreach ($timePlan['projection_issues'] as $issue) {
 check($timePlan['status']==='blocked_review_required' && $timeUnsupported
     && $timePlan['candidates'][0]['state']==='unsupported_review_only',
     'Time Condition and Time Group corrections are explicitly unsupported and blocked');
+$recordings=$engine->import($recordingsFile);
+check($recordings['profile']==='recordings' && count($recordings['sections']['recordings'])===2,
+    'dedicated recordings profile imports metadata without audio content');
+$recordingRow=$recordings['sections']['recordings'][0];
+check($recordingRow[1]==='custom/after-01&custom/after-02'
+    && strpos($recordingRow[1],'&')!==false && strpos($recordingRow[1],'custom/after-01')<strpos($recordingRow[1],'custom/after-02')
+    && $recordingRow[3]==='0',
+    'extensionless ampersand-separated references and boolean-like fcode remain intact');
+$recordingValidation=$engine->validate($recordingsFile);
+check($recordingValidation['status']==='review_required'
+    && in_array('recording_file_reference_requires_media_verification',array_column($recordingValidation['issues'],'code'),true),
+    'recording file references are flagged for later media dependency verification');
+$recordingBlank=$recordings;
+$recordingBlank['sections']['recordings'][0][0]='';
+$recordingBlank=signFixture($recordingBlank);
+$recordingBlankBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($recordingBlank))['issues'] as $issue) {
+    if ($issue['section']==='recordings' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $recordingBlankBlocked=true; }
+}
+check($recordingBlankBlocked,'blank recording display names are blocked identities');
+$recordingDuplicate=$recordings;
+$recordingDuplicate['sections']['recordings'][]=$recordingDuplicate['sections']['recordings'][0];
+$recordingDuplicate=signFixture($recordingDuplicate);
+$recordingDuplicateBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($recordingDuplicate))['issues'] as $issue) {
+    if ($issue['section']==='recordings' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $recordingDuplicateBlocked=true; }
+}
+check($recordingDuplicateBlocked,'duplicate recording display names are blocked identities');
+$recordingChanged=$recordings;
+$recordingChanged['sections']['recordings'][0][1]='custom/after-01&custom/after-03';
+$recordingChanged=signFixture($recordingChanged);
+$recordingCompare=$engine->compare($recordingsFile,ConfigurationCapture::encode($recordingChanged));
+check(isset($recordingCompare['sections']['recordings']) && !$recordingCompare['sections']['recordings']['matches'],
+    'recording metadata comparison detects ordered filename reference changes');
+$recordingPlan=$engine->plan(ConfigurationCapture::encode($recordingChanged),$recordingsFile);
+$recordingUnsupported=false;
+foreach ($recordingPlan['projection_issues'] as $issue) {
+    if (($issue['section']??null)==='recordings' && ($issue['code']??null)==='unsupported_reconciliation_difference') { $recordingUnsupported=true; }
+}
+check($recordingPlan['status']==='blocked_review_required' && $recordingUnsupported
+    && $recordingPlan['candidates'][0]['state']==='unsupported_review_only',
+    'recording corrections and media operations remain explicitly unsupported');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');

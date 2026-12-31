@@ -117,6 +117,8 @@ try {
         'workbench exposes dedicated announcements capture and export profile');
     contractCheck(strpos($html,'<option value="timeconditions"')!==false && strpos($html,'Time Conditions</option>')!==false,
         'workbench exposes dedicated Time Conditions capture and export profile');
+    contractCheck(strpos($html,'<option value="recordings"')!==false && strpos($html,'Recordings</option>')!==false,
+        'workbench exposes dedicated recordings capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -224,6 +226,20 @@ try {
     $html=$makeRequest('POST',$timeComparePost);
     contractCheck(strpos($html,'timeconditions')!==false && strpos($html,'Review required')!==false,
         'GUI compares Time Condition and Time Group data through the shared engine');
+    $recordings=(string)file_get_contents(__DIR__.'/fixtures/recordings.json');
+    $recordingPost=$post('validate_reference',$csrf,$recordings);
+    $recordingPost['collector_profile']='recordings';
+    $html=$makeRequest('POST',$recordingPost);
+    contractCheck(strpos($html,'recording_file_reference_requires_media_verification')!==false,
+        'GUI recordings import flags filename references for later media verification');
+    $recordingData=json_decode($recordings,true,16,JSON_THROW_ON_ERROR);
+    $recordingData['sections']['recordings'][0][1]='custom/after-01&custom/after-03';
+    $recordingData=signCapture($recordingData);
+    $recordingComparePost=$post('compare',$csrf,$recordings,ConfigurationCapture::encode($recordingData));
+    $recordingComparePost['collector_profile']='recordings';
+    $html=$makeRequest('POST',$recordingComparePost);
+    contractCheck(strpos($html,'recordings')!==false && strpos($html,'Review required')!==false,
+        'GUI compares recordings metadata and ordered references through the shared engine');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

@@ -64,6 +64,11 @@
       "timeconditions",
       "timegroups",
       "timegroup_rules"
+    ],
+    "recordings": [
+      "framework",
+      "pending_reload",
+      "recordings"
     ]
   },
   "sections": {
@@ -338,6 +343,18 @@
         }
       ],
       "maximum": 20000
+    },
+    "recordings": {
+      "table": "recordings",
+      "fields": {
+        "displayname": "recordings.displayname",
+        "filename": "recordings.filename",
+        "description": "recordings.description",
+        "fcode": "recordings.fcode",
+        "fcode_lang": "recordings.fcode_lang"
+      },
+      "filter": "recordings_exclude_native_placeholder",
+      "maximum": 5000
     }
   }
 }

@@ -25,6 +25,7 @@ final class ConfigurationValidator
             'queues'=>[0],
             'announcements'=>[0],
             'timeconditions'=>[0],'timegroups'=>[0],'timegroup_rules'=>[0,1],
+            'recordings'=>[0],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -100,6 +101,11 @@ final class ConfigurationValidator
         foreach ($sections['timegroup_rules']??[] as $row) {
             if (($row[0]??null)===null || !isset($indexes['timegroups'][ConfigurationCapture::encode([$row[0]])])) {
                 $add('timegroup_rules','orphaned_timegroup_rule',$row,'block');
+            }
+        }
+        foreach ($sections['recordings']??[] as $row) {
+            if (($row[1]??null)!==null && $row[1]!=='') {
+                $add('recordings','recording_file_reference_requires_media_verification',$row,'review');
             }
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {

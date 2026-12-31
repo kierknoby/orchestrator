@@ -28,6 +28,7 @@ final class RuleRegistry
         'timeconditions'=>['displayname','time','truegoto','falsegoto','deptname','generate_hint','invert_hint','priority','timezone','mode','calendar_id','calendar_group_id'],
         'timegroups_details'=>['timegroupid','description'],
         'timegroups_groups'=>['timegroupid','time'],
+        'recordings'=>['displayname','filename','description','fcode','fcode_lang'],
     ];
     private const JOINS = [
         'outbound_route_sequence.route_id=outbound_routes.route_id',
@@ -40,6 +41,7 @@ final class RuleRegistry
     private const FILTERS = [
         'framework'=>['modules','modulename','framework'],
         'pending_reload'=>['admin','variable','need_reload'],
+        'recordings_exclude_native_placeholder'=>['recordings','displayname','__invalid','<>'],
     ];
 
     public function load(): array
@@ -113,7 +115,9 @@ final class RuleRegistry
         if (isset($rule['filter'])) {
             $filter=self::FILTERS[$rule['filter']]??null;
             if (!$filter || $filter[0]!==$table) { throw new \RuntimeException('Unknown filter.'); }
-            $from.=" WHERE `".$filter[0]."`.`".$filter[1]."` = '".$filter[2]."'";
+            $operator=$filter[3]??'=';
+            if (!in_array($operator,['=','<>'],true)) { throw new \RuntimeException('Unknown filter operator.'); }
+            $from.=" WHERE `".$filter[0]."`.`".$filter[1]."` ".$operator." '".$filter[2]."'";
         }
         return 'SELECT '.implode(', ',$fields).$from.' LIMIT '.($rule['maximum']+1);
     }

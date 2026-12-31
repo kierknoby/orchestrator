@@ -23,6 +23,7 @@ COLUMNS={
  'announcement':{'description','recording_id','allow_skip','post_dest','return_ivr','noanswer','repeat_msg'},
  'timeconditions':{'displayname','time','truegoto','falsegoto','deptname','generate_hint','invert_hint','priority','timezone','mode','calendar_id','calendar_group_id'},
  'timegroups_details':{'timegroupid','description'},'timegroups_groups':{'timegroupid','time'},
+ 'recordings':{'displayname','filename','description','fcode','fcode_lang'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -66,6 +67,13 @@ class RegistryContract(unittest.TestCase):
         self.assertNotIn('fcc_password',RULES['sections']['timeconditions']['fields'])
         self.assertEqual(RULES['sections']['timegroup_rules']['joins'],[
             {'table':'timegroups_details','left':'timegroups_groups.timegroupid','right':'timegroups_details.timegroupid'}])
+        self.assertEqual(set(RULES['profiles']['recordings']),{'framework','pending_reload','recordings'})
+        self.assertEqual(list(RULES['sections']['recordings']['fields'].values()),[
+            'recordings.displayname','recordings.filename','recordings.description','recordings.fcode','recordings.fcode_lang'])
+        self.assertEqual(RULES['sections']['recordings']['filter'],'recordings_exclude_native_placeholder')
+        self.assertNotIn('id',RULES['sections']['recordings']['fields'])
+        self.assertNotIn('fcode_pass',RULES['sections']['recordings']['fields'])
+        self.assertEqual(RULES['sections']['recordings']['filter'],'recordings_exclude_native_placeholder')
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())

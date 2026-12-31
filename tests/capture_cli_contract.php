@@ -154,6 +154,20 @@ namespace {
             && strpos($timeCommand,'`timegroups_groups`.`timegroupid`')!==false
             && strpos($timeCommand,'`timegroups_details`.`description`')!==false,
             'Time Conditions CLI query uses logical names and excludes local IDs and password');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/recordings.json');
+        [$status,$output]=invokeCommand('capture','recordings');
+        $recordingCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $recordingCapture['profile']==='recordings'
+            && count($recordingCapture['sections']['recordings'])===2,
+            'CLI capture supports dedicated recordings profile');
+        $recordingCommand=$compiler->describe('recordings')['command'];
+        assertContract(strpos($recordingCommand,'`recordings`.`displayname`')!==false
+            && strpos($recordingCommand,'`recordings`.`fcode_lang`')!==false
+            && strpos($recordingCommand,'__invalid')!==false
+            && strpos($recordingCommand,'recordings`.`id')===false
+            && strpos($recordingCommand,'fcode_pass')===false
+            && strpos($recordingCommand,'fileStatus')===false,
+            'recordings CLI query excludes placeholder, local ID, password and file operations');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');
