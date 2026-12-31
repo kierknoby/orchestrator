@@ -113,6 +113,8 @@ try {
         'workbench exposes dedicated IVR capture and export profile');
     contractCheck(strpos($html,'<option value="queues"')!==false && strpos($html,'Queues</option>')!==false,
         'workbench exposes dedicated queues capture and export profile');
+    contractCheck(strpos($html,'<option value="announcements"')!==false && strpos($html,'Announcements</option>')!==false,
+        'workbench exposes dedicated announcements capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -189,6 +191,21 @@ try {
     $html=$makeRequest('POST',$queueComparePost);
     contractCheck(strpos($html,'queues')!==false && strpos($html,'Review required')!==false,
         'GUI compares queue settings through the shared engine');
+    $announcements=(string)file_get_contents(__DIR__.'/fixtures/announcements.json');
+    $announcementPost=$post('validate_reference',$csrf,$announcements);
+    $announcementPost['collector_profile']='announcements';
+    $html=$makeRequest('POST',$announcementPost);
+    contractCheck(strpos($html,'local_recording_reference_requires_review')!==false
+        && strpos($html,'local_destination_reference_requires_review')!==false,
+        'GUI announcement import flags recording and destination references');
+    $announcementData=json_decode($announcements,true,16,JSON_THROW_ON_ERROR);
+    $announcementData['sections']['announcements'][0][1]='changed.wav';
+    $announcementData=signCapture($announcementData);
+    $announcementComparePost=$post('compare',$csrf,$announcements,ConfigurationCapture::encode($announcementData));
+    $announcementComparePost['collector_profile']='announcements';
+    $html=$makeRequest('POST',$announcementComparePost);
+    contractCheck(strpos($html,'announcements')!==false && strpos($html,'Review required')!==false,
+        'GUI compares announcement settings through the shared engine');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

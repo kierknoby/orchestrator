@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profile": "announcements",
+  "source": "synthetic-announcements-reference",
+  "captured_at": "2026-01-15T12:00:00Z",
+  "database_family": "MariaDB",
+  "sections": {
+    "framework": [["17.0.1"]],
+    "pending_reload": [["false"]],
+    "announcements": [
+      ["Office Closed", "42", "1", "ivr,2,1", "100", "0", "2"],
+      ["Welcome", "17", "0", "app-blackhole,hangup,1", "", "1", "1"]
+    ]
+  },
+  "hashes": {
+    "framework": "dcbd6799ad1ee69582027b43f6bdf5526728b95f47a4d13e95ead3cbfe919ca3",
+    "pending_reload": "80ce3eefb8236c751a799284c7d4912d0e2a8f4cfc4744f36435fe6f2e8ae1b2",
+    "announcements": "58b9020ef558791be8daddebb7654f32d9f751a4c8182461d994e35c32133634"
+  }
+}

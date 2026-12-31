@@ -15,6 +15,7 @@ $extensionFile=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json
 $ringgroupsFile=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
 $ivrFile=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
 $queuesFile=(string)file_get_contents(__DIR__.'/fixtures/queues.json');
+$announcementsFile=(string)file_get_contents(__DIR__.'/fixtures/announcements.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -259,6 +260,49 @@ foreach ($queuePlan['projection_issues'] as $issue) {
 check($queuePlan['status']==='blocked_review_required' && $queueUnsupported
     && $queuePlan['candidates'][0]['state']==='unsupported_review_only',
     'queue corrective differences are explicitly blocked and review-only');
+$announcements=$engine->import($announcementsFile);
+check($announcements['profile']==='announcements' && count($announcements['sections']['announcements'])===2,
+    'dedicated announcements profile imports independently');
+$announcementValidation=$engine->validate($announcementsFile);
+$announcementReviewCodes=array_column($announcementValidation['issues'],'code');
+check(in_array('local_recording_reference_requires_review',$announcementReviewCodes,true)
+    && in_array('local_destination_reference_requires_review',$announcementReviewCodes,true),
+    'announcement recording and post destination references require local review');
+$announcementChanged=$announcements;
+$announcementChanged['sections']['announcements'][0][1]='43';
+$announcementChanged=signFixture($announcementChanged);
+$announcementCompare=$engine->compare($announcementsFile,ConfigurationCapture::encode($announcementChanged));
+check(isset($announcementCompare['sections']['announcements'])
+    && !$announcementCompare['sections']['announcements']['matches']
+    && $announcementCompare['sections']['announcements']['missing'][0][0]==='Office Closed',
+    'announcements compare by description identity without local IDs');
+$announcementBlank=$announcements;
+$announcementBlank['sections']['announcements'][0][0]='';
+$announcementBlank=signFixture($announcementBlank);
+$announcementBlankBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($announcementBlank))['issues'] as $issue) {
+    if ($issue['section']==='announcements' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $announcementBlankBlocked=true; }
+}
+check($announcementBlankBlocked,'blank announcement descriptions are blocked identities');
+$announcementDuplicate=$announcements;
+$announcementDuplicate['sections']['announcements'][]=$announcementDuplicate['sections']['announcements'][0];
+$announcementDuplicate=signFixture($announcementDuplicate);
+$announcementDuplicateBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($announcementDuplicate))['issues'] as $issue) {
+    if ($issue['section']==='announcements' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $announcementDuplicateBlocked=true; }
+}
+check($announcementDuplicateBlocked,'duplicate announcement descriptions are blocked identities');
+$announcementChangedRow=$announcements;
+$announcementChangedRow['sections']['announcements'][0][1]='43';
+$announcementChangedRow=signFixture($announcementChangedRow);
+$announcementPlan=$engine->plan(ConfigurationCapture::encode($announcementChangedRow),$announcementsFile);
+$announcementUnsupported=false;
+foreach ($announcementPlan['projection_issues'] as $issue) {
+    if (($issue['section']??null)==='announcements' && ($issue['code']??null)==='unsupported_reconciliation_difference') { $announcementUnsupported=true; }
+}
+check($announcementPlan['status']==='blocked_review_required' && $announcementUnsupported
+    && $announcementPlan['candidates'][0]['state']==='unsupported_review_only',
+    'announcement corrective differences are explicitly blocked and review-only');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');

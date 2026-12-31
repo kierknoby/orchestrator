@@ -24,6 +24,7 @@ final class RuleRegistry
         'ivr_details'=>['id','name','announcement'],
         'ivr_entries'=>['ivr_id','selection','dest'],
         'queues_config'=>['extension','descr','grppre','alertinfo','ringing','maxwait','ivr_id','dest','cwignore','queuewait','use_queue_context','togglehint','qnoanswer','callconfirm','callconfirm_id','qregex','agentannounce_id','joinannounce_id','monitor_type','monitor_heard','monitor_spoken','callback_id'],
+        'announcement'=>['description','recording_id','allow_skip','post_dest','return_ivr','noanswer','repeat_msg'],
     ];
     private const JOINS = [
         'outbound_route_sequence.route_id=outbound_routes.route_id',

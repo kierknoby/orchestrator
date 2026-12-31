@@ -1,4 +1,4 @@
-# Orchestrator 0.1.14
+# Orchestrator 0.1.15
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -32,7 +32,9 @@ The dedicated `ivr` profile captures Framework version, pending Apply Config sta
 
 The dedicated `queues` profile captures Framework version, pending Apply Config state, and only the explicitly allowlisted non-secret `queues_config` fields: `extension`, `descr`, `grppre`, `alertinfo`, `ringing`, `maxwait`, `ivr_id`, `dest`, `cwignore`, `queuewait`, `use_queue_context`, `togglehint`, `qnoanswer`, `callconfirm`, `callconfirm_id`, `qregex`, `agentannounce_id`, `joinannounce_id`, `monitor_type`, `monitor_heard`, `monitor_spoken`, and `callback_id`. Queue identity is `extension`; ring behavior, wait settings, and destination/reference values are compared as captured. Local IVR, announcement, recording, callback, and destination references require target-side review. The `password` column and all arbitrary `queues_details` key/value data are excluded. Queue differences are review-only and explicitly block reconciliation; no write operations are enabled.
 
-1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
+The dedicated `announcements` profile contains only Framework version, pending Apply Config state, and these fields from `announcement`, in order: `description`, `recording_id`, `allow_skip`, `post_dest`, `return_ivr`, `noanswer`, `repeat_msg`. `description` is the logical identity; the local `announcement_id` is neither collected nor compared. Blank or duplicate descriptions block validation. Populated `recording_id` and `post_dest` values are local references requiring review. Differences are explicitly unsupported and block reconciliation; writes remain disabled.
+
+1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
 3. Compare captures, then prepare a review-only reconciliation plan. Orchestrator identifies candidates, preserves target-only resources, models dependencies and can apply explicit trunk role mappings. The typed plan and target-bound read-only pre-flight are available for download.
 4. Verify the target is unchanged by running the plan's pre-flight on the target, then verify the proposed outcome after any separately reviewed changes. Changes to captured fields, profile, host or expected hash invalidate the plan. A pre-flight does not authorize a write.

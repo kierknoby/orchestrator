@@ -20,6 +20,7 @@ COLUMNS={
  'ringgroups':{'grpnum','description','strategy','grptime','grppre','grplist','annmsg_id','postdest','alertinfo','remotealert_id','needsconf','toolate_id','ringing','cwignore','cfignore','cpickup','recording','progress','elsewhere','rvolume'},
  'ivr_details':{'id','name','announcement'},'ivr_entries':{'ivr_id','selection','dest'},
  'queues_config':{'extension','descr','grppre','alertinfo','ringing','maxwait','ivr_id','dest','cwignore','queuewait','use_queue_context','togglehint','qnoanswer','callconfirm','callconfirm_id','qregex','agentannounce_id','joinannounce_id','monitor_type','monitor_heard','monitor_spoken','callback_id'},
+ 'announcement':{'description','recording_id','allow_skip','post_dest','return_ivr','noanswer','repeat_msg'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -49,6 +50,11 @@ class RegistryContract(unittest.TestCase):
             'queues_config.agentannounce_id','queues_config.joinannounce_id','queues_config.monitor_type',
             'queues_config.monitor_heard','queues_config.monitor_spoken','queues_config.callback_id'])
         self.assertNotIn('password',RULES['sections']['queues']['fields'])
+        self.assertEqual(set(RULES['profiles']['announcements']),{'framework','pending_reload','announcements'})
+        self.assertEqual(list(RULES['sections']['announcements']['fields'].values()),[
+            'announcement.description','announcement.recording_id','announcement.allow_skip',
+            'announcement.post_dest','announcement.return_ivr','announcement.noanswer','announcement.repeat_msg'])
+        self.assertNotIn('announcement_id',RULES['sections']['announcements']['fields'])
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())

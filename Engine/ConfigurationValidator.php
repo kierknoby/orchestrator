@@ -23,6 +23,7 @@ final class ConfigurationValidator
             'ringgroups'=>[0],
             'ivrs'=>[0],'ivr_entries'=>[0,1],
             'queues'=>[0],
+            'announcements'=>[0],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -72,6 +73,14 @@ final class ConfigurationValidator
                 if (($row[$column]??null)!==null && $row[$column]!=='') {
                     $add('queues',$code,$row,'review');
                 }
+            }
+        }
+        foreach ($sections['announcements']??[] as $row) {
+            if (($row[1]??null)!==null && $row[1]!=='') {
+                $add('announcements','local_recording_reference_requires_review',$row,'review');
+            }
+            if (($row[3]??null)!==null && $row[3]!=='') {
+                $add('announcements','local_destination_reference_requires_review',$row,'review');
             }
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {

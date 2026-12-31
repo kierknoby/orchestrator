@@ -52,6 +52,11 @@
       "framework",
       "pending_reload",
       "queues"
+    ],
+    "announcements": [
+      "framework",
+      "pending_reload",
+      "announcements"
     ]
   },
   "sections": {
@@ -271,6 +276,19 @@
         "monitor_heard": "queues_config.monitor_heard",
         "monitor_spoken": "queues_config.monitor_spoken",
         "callback_id": "queues_config.callback_id"
+      },
+      "maximum": 5000
+    },
+    "announcements": {
+      "table": "announcement",
+      "fields": {
+        "description": "announcement.description",
+        "recording_id": "announcement.recording_id",
+        "allow_skip": "announcement.allow_skip",
+        "post_dest": "announcement.post_dest",
+        "return_ivr": "announcement.return_ivr",
+        "noanswer": "announcement.noanswer",
+        "repeat_msg": "announcement.repeat_msg"
       },
       "maximum": 5000
     }

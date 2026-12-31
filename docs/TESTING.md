@@ -1,6 +1,6 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.14 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.15 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 
@@ -9,6 +9,7 @@ Orchestrator is an experimental 0.1.14 module developed by FreePBX UK. Verificat
 - Ringgroups are covered by a synthetic schema-2 fixture, static allowlist/profile checks, CLI generated-query and capture checks, GUI profile/reference import-export checks, comparison/member-order checks, local-reference warnings, duplicate group identity checks, and explicit unsupported reconciliation blocking. No PBX query or write is run by these contracts.
 - IVR is covered by a synthetic schema-2 fixture, closed parent/entry column and join checks, CLI query/capture checks, GUI selector/import/export/comparison checks, logical-name identity comparison, selection/destination preservation, recording/destination review warnings, duplicate-name/selection and orphan blockers, and unsupported reconciliation checks. No PBX query or write is run by these contracts.
 - Queues are covered by a synthetic schema-2 fixture, exact 22-column allowlist and profile checks, CLI query/capture checks excluding password and `queues_details`, GUI selector/import/comparison checks, queue-setting and destination comparison, local reference review warnings, duplicate/missing extension identity blockers, and explicit unsupported reconciliation checks. No PBX query or write is run by these contracts.
+- Announcements are covered by a synthetic schema-2 fixture, exact ordered seven-column allowlist/profile checks proving `announcement_id` is omitted, CLI query/capture checks, GUI selector/import/comparison checks, logical description comparison, local recording/destination warnings, blank/duplicate identity blockers, and unsupported reconciliation checks. No PBX query or write is run by these contracts.
 - The native extension adapter contract uses mocked Core methods and synthetic sealed plans/captures. It covers create behavior, identity conflicts, Core validation/import failures, secret non-disclosure, post-operation verification, approval-ready preflight and rejection of stale/drifted targets, target identity changes, pending Apply Config, blocked/extra plans, dependency errors and modified expected outcomes. It performs no real import, Core call for preflight, or PBX contact.
 - Modified engine, CLI command and contract test pass `php -l` in the current development environment (PHP 8.4.29).
 

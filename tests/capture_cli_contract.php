@@ -130,6 +130,17 @@ namespace {
             && strpos($queueCommand,'`queues_config`.`password`')===false
             && strpos($queueCommand,'queues_details')===false,
             'queue CLI query includes approved settings and excludes password/details data');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/announcements.json');
+        [$status,$output]=invokeCommand('capture','announcements');
+        $announcementCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $announcementCapture['profile']==='announcements'
+            && count($announcementCapture['sections']['announcements'])===2,
+            'CLI capture supports dedicated announcements profile');
+        $announcementCommand=$compiler->describe('announcements')['command'];
+        assertContract(strpos($announcementCommand,'`announcement`.`description`')!==false
+            && strpos($announcementCommand,'`announcement`.`repeat_msg`')!==false
+            && strpos($announcementCommand,'announcement_id')===false,
+            'announcements CLI query uses the exact projection without local numeric ID');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');

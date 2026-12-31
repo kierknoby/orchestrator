@@ -31,6 +31,7 @@ final class ReconciliationPlanner
             'ringgroups'=>[0],
             'ivrs'=>[0],'ivr_entries'=>[0,1],
             'queues'=>[0],
+            'announcements'=>[0],
         ];
         foreach ($identity as $section=>$keyColumns) {
             if (!isset($reference['sections'][$section],$target['sections'][$section])) { continue; }
@@ -81,6 +82,13 @@ final class ReconciliationPlanner
                     $dependencyIssues[]=['section'=>'queues','code'=>'unsupported_reconciliation_difference',
                         'severity'=>'block','record'=>$desired,
                         'message'=>'Queue differences are comparable but corrective operations are unsupported; resolve local references and queue behavior on the target.'];
+                } elseif ($section==='announcements') {
+                    $blocked=true;
+                    $candidate['state']='unsupported_review_only';
+                    $candidate['reason']='Announcement differences cannot be corrected automatically; recording IDs and post destinations are local references requiring target-specific review.';
+                    $dependencyIssues[]=['section'=>'announcements','code'=>'unsupported_reconciliation_difference',
+                        'severity'=>'block','record'=>$desired,
+                        'message'=>'Announcement differences are comparable but corrective operations are unsupported; resolve local recording and destination references on the target.'];
                 }
                 $candidates[]=$candidate;
             }
