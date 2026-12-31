@@ -1,4 +1,4 @@
-# Orchestrator 0.1.23
+# Orchestrator 0.1.24
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -48,6 +48,8 @@ The dedicated `recordings` profile captures only Framework version, pending Appl
 
 `fwconsole orchestrator export-media <capture-media.json> <new-archive.zip> --recording="After Hours" --authorize-audio-export` writes a portable ZIP only after explicit audio-export authorisation. Repeat `--recording` for each exact display name. The command validates the envelope and bound manifest, selects only the named recordings' available `custom/` references and verified language/format variants, and rechecks file identity, size and SHA-256 while reading. It rejects changed, unsafe, missing-selected variants and over-limit exports. The ZIP contains `capture-media.json`, custom audio under safe `audio/<language>/custom/...` paths, and an `archive-index.json` listing every payload file and SHA-256. The archive is capped at 400 entries, 100 MiB per file and 256 MiB total audio, created exclusively with private permissions, and never overwrites an existing path. Standard Asterisk sound packages, unrelated files and credentials are excluded. This operation does not modify source media and does not implement target import. Keep the archive private: it contains real audio bytes.
 
+`fwconsole orchestrator inspect-media-archive <archive.zip>` validates an exported archive without extracting or installing its audio. It validates the embedded configuration capture, bound media manifest, index, ZIP directory and every payload checksum; it rejects duplicate entries, unsafe paths, symlinks, unindexed content, malformed archives and per-file/aggregate decompressed-size violations. The result is structured JSON containing the normalized capture and manifest plus an inventory of verified files, checksums and sizes. Inspection is read-only and bounded by the export limits.
+
 1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
 3. Compare captures, then prepare a review-only reconciliation plan. Orchestrator identifies candidates, preserves target-only resources, models dependencies and can apply explicit trunk role mappings. The typed plan and target-bound read-only pre-flight are available for download.
@@ -65,6 +67,7 @@ A full database dump copies internal ID relationships and may include credential
 fwconsole orchestrator capture --profile=all
 fwconsole orchestrator capture-media --profile=recordings > capture-media.json
 fwconsole orchestrator export-media capture-media.json selected-recordings.zip --recording="After Hours" --authorize-audio-export
+fwconsole orchestrator inspect-media-archive selected-recordings.zip
 fwconsole orchestrator collect --profile=extensions
 fwconsole orchestrator manifest --profile=routing
 fwconsole orchestrator import captured.json > normalised.json
@@ -102,6 +105,7 @@ Review the unsigned module source and use the normal local module development wo
 ```sh
 php tests/engine_contract.php
 php tests/recording_media_archive_contract.php
+php tests/recording_media_archive_inspector_contract.php
 php tests/capture_cli_contract.php
 python3 tests/registry_contract.py
 python3 tests/test_command_wrapper.py

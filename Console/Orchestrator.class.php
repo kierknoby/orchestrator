@@ -10,14 +10,15 @@ use Symfony\Component\Console\Input\InputArgument;
 require_once dirname(__DIR__).'/Engine/OrchestrationEngine.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaCaptureWorkflow.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaArchive.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaArchiveInspector.php';
 
 class Orchestrator extends Command
 {
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
-            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration/media envelope input file, plan file for preflight-create, or - for stdin')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | inspect-media-archive | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
+            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration/media envelope, archive, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture or exclusive output ZIP path')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all','all')
             ->addOption('language',null,InputOption::VALUE_REQUIRED,'Comma-separated language allowlist for capture-media (default: en)')
@@ -47,6 +48,18 @@ class Orchestrator extends Command
             }
             if ($input->getOption('authorize-audio-export') && $action!=='export-media') {
                 throw new \InvalidArgumentException('--authorize-audio-export is supported only with export-media.');
+            }
+            if ($action==='inspect-media-archive') {
+                if ($input->getArgument('target')!==null || $profile!=='all' || $input->getOption('language')!==null
+                    || $input->getOption('format')!==null || $input->getOption('recording') || $input->getOption('authorize-audio-export')
+                    || $extensionOption!==null) {
+                    throw new \InvalidArgumentException('inspect-media-archive accepts only the archive input path.');
+                }
+                $archivePath=$input->getArgument('reference');
+                if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
+                $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaArchiveInspector())->inspect($archivePath);
+                $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
+                return 0;
             }
             if ($extensionOption!==null && $action!=='reconcile') {
                 throw new \InvalidArgumentException('--extension is supported only with reconcile.');

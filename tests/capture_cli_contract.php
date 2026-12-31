@@ -245,6 +245,19 @@ namespace {
             && in_array('audio/en/custom/after-02.wav',$zipEntries,true)
             && !in_array('audio/en_US/custom/welcome-main.wav',$zipEntries,true),
             'export-media includes only selected custom recording variants');
+        [$status,$output,$command]=invokeCommand('inspect-media-archive','all',$archivePath);
+        $inspection=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $inspection['status']==='archive_valid'
+            && $inspection['configuration_capture']['profile']==='recordings'
+            && $inspection['media_manifest']['version']===1 && count($inspection['inventory'])===3,
+            'inspect-media-archive CLI returns validated capture, manifest and checksummed inventory');
+        assertContract(strpos($command->arguments['action'],'inspect-media-archive')!==false,
+            'CLI advertises inspect-media-archive action');
+        $malformedArchivePath=$temporary.'/malformed.zip';
+        file_put_contents($malformedArchivePath,'not a zip archive');
+        [$status,$output]=invokeCommand('inspect-media-archive','all',$malformedArchivePath);
+        assertContract($status===1 && strpos($output,'Orchestrator:')===0,
+            'inspect-media-archive rejects malformed archive input with a non-zero status');
         [$status,$output]=invokeCommand('export-media','all',$envelopePath,$archivePath,null,
             ['recording'=>['After Hours'],'authorize-audio-export'=>true]);
         assertContract($status===1 && strpos($output,'never overwritten')!==false,
