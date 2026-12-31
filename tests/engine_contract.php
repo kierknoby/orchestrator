@@ -14,6 +14,7 @@ $target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
 $extensionFile=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
 $ringgroupsFile=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
 $ivrFile=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
+$queuesFile=(string)file_get_contents(__DIR__.'/fixtures/queues.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -212,6 +213,52 @@ foreach ($ivrPlan['projection_issues'] as $issue) {
 check($ivrPlan['status']==='blocked_review_required' && $ivrUnsupported
     && $ivrPlan['candidates'][0]['state']==='unsupported_review_only',
     'IVR corrective differences are explicitly blocked and review-only');
+$queues=$engine->import($queuesFile);
+check($queues['profile']==='queues' && count($queues['sections']['queues'])===2,
+    'dedicated queues profile imports allowlisted settings');
+$queueValidation=$engine->validate($queuesFile);
+$queueReviewCodes=array_column($queueValidation['issues'],'code');
+check(in_array('local_ivr_reference_requires_review',$queueReviewCodes,true)
+    && in_array('local_destination_reference_requires_review',$queueReviewCodes,true)
+    && in_array('local_callback_reference_requires_review',$queueReviewCodes,true)
+    && in_array('local_recording_reference_requires_review',$queueReviewCodes,true)
+    && in_array('local_announcement_reference_requires_review',$queueReviewCodes,true),
+    'queue local IVR, destination, announcement, recording and callback references require review');
+$queueChanged=$queues;
+$queueChanged['sections']['queues'][0][5]='60';
+$queueChanged['sections']['queues'][0][7]='ext-local,999,1';
+$queueChanged=signFixture($queueChanged);
+$queueCompare=$engine->compare($queuesFile,ConfigurationCapture::encode($queueChanged));
+check(isset($queueCompare['sections']['queues']) && !$queueCompare['sections']['queues']['matches']
+    && $queueCompare['sections']['queues']['missing'][0][0]==='600',
+    'queue wait time and destination changes remain visible in comparison');
+$queueMissing=$queues;
+$queueMissing['sections']['queues'][0][0]='';
+$queueMissing=signFixture($queueMissing);
+$queueMissingBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($queueMissing))['issues'] as $issue) {
+    if ($issue['section']==='queues' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $queueMissingBlocked=true; }
+}
+check($queueMissingBlocked,'missing queue extension identity is blocked');
+$queueDuplicate=$queues;
+$queueDuplicate['sections']['queues'][]=$queueDuplicate['sections']['queues'][0];
+$queueDuplicate=signFixture($queueDuplicate);
+$queueDuplicateBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($queueDuplicate))['issues'] as $issue) {
+    if ($issue['section']==='queues' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $queueDuplicateBlocked=true; }
+}
+check($queueDuplicateBlocked,'duplicate queue extensions are blocked');
+$queueChangedRow=$queues;
+$queueChangedRow['sections']['queues'][0][5]='60';
+$queueChangedRow=signFixture($queueChangedRow);
+$queuePlan=$engine->plan(ConfigurationCapture::encode($queueChangedRow),$queuesFile);
+$queueUnsupported=false;
+foreach ($queuePlan['projection_issues'] as $issue) {
+    if (($issue['section']??null)==='queues' && ($issue['code']??null)==='unsupported_reconciliation_difference') { $queueUnsupported=true; }
+}
+check($queuePlan['status']==='blocked_review_required' && $queueUnsupported
+    && $queuePlan['candidates'][0]['state']==='unsupported_review_only',
+    'queue corrective differences are explicitly blocked and review-only');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');

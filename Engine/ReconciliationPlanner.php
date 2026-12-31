@@ -30,6 +30,7 @@ final class ReconciliationPlanner
             'dial_patterns'=>[0,1,2,3,4],'trunk_sequences'=>[0,1],'route_sequence'=>[0],'inbound_routes'=>[0,1],
             'ringgroups'=>[0],
             'ivrs'=>[0],'ivr_entries'=>[0,1],
+            'queues'=>[0],
         ];
         foreach ($identity as $section=>$keyColumns) {
             if (!isset($reference['sections'][$section],$target['sections'][$section])) { continue; }
@@ -73,6 +74,13 @@ final class ReconciliationPlanner
                     $dependencyIssues[]=['section'=>$section,'code'=>'unsupported_reconciliation_difference',
                         'severity'=>'block','record'=>$desired,
                         'message'=>'IVR differences are comparable but corrective operations are unsupported; review logical names, selections, recordings and local destinations on the target.'];
+                } elseif ($section==='queues') {
+                    $blocked=true;
+                    $candidate['state']='unsupported_review_only';
+                    $candidate['reason']='Queue differences cannot be corrected automatically; local IVR, announcement, recording, callback and destination references require target-specific review.';
+                    $dependencyIssues[]=['section'=>'queues','code'=>'unsupported_reconciliation_difference',
+                        'severity'=>'block','record'=>$desired,
+                        'message'=>'Queue differences are comparable but corrective operations are unsupported; resolve local references and queue behavior on the target.'];
                 }
                 $candidates[]=$candidate;
             }

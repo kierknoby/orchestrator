@@ -47,6 +47,11 @@
       "pending_reload",
       "ivrs",
       "ivr_entries"
+    ],
+    "queues": [
+      "framework",
+      "pending_reload",
+      "queues"
     ]
   },
   "sections": {
@@ -240,6 +245,34 @@
         }
       ],
       "maximum": 20000
+    },
+    "queues": {
+      "table": "queues_config",
+      "fields": {
+        "extension": "queues_config.extension",
+        "description": "queues_config.descr",
+        "prefix": "queues_config.grppre",
+        "alert_info": "queues_config.alertinfo",
+        "ringing": "queues_config.ringing",
+        "max_wait": "queues_config.maxwait",
+        "ivr_id": "queues_config.ivr_id",
+        "destination": "queues_config.dest",
+        "call_waiting_ignore": "queues_config.cwignore",
+        "queue_wait": "queues_config.queuewait",
+        "use_queue_context": "queues_config.use_queue_context",
+        "toggle_hint": "queues_config.togglehint",
+        "queue_no_answer": "queues_config.qnoanswer",
+        "call_confirm": "queues_config.callconfirm",
+        "call_confirm_id": "queues_config.callconfirm_id",
+        "queue_regex": "queues_config.qregex",
+        "agent_announce_id": "queues_config.agentannounce_id",
+        "join_announce_id": "queues_config.joinannounce_id",
+        "monitor_type": "queues_config.monitor_type",
+        "monitor_heard": "queues_config.monitor_heard",
+        "monitor_spoken": "queues_config.monitor_spoken",
+        "callback_id": "queues_config.callback_id"
+      },
+      "maximum": 5000
     }
   }
 }

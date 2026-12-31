@@ -22,6 +22,7 @@ final class ConfigurationValidator
             'outbound_routes'=>[0],'route_sequence'=>[0],'trunks'=>[0],'trunk_sequences'=>[0,1],
             'ringgroups'=>[0],
             'ivrs'=>[0],'ivr_entries'=>[0,1],
+            'queues'=>[0],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -56,6 +57,21 @@ final class ConfigurationValidator
                 $key=ConfigurationCapture::encode([$row[0]??null,$row[1]??null]);
                 if (isset($selections[$key])) { $add('ivr_entries','duplicate_ivr_selection',$row,'block'); }
                 $selections[$key]=true;
+            }
+        }
+        foreach ($sections['queues']??[] as $row) {
+            foreach ([
+                6=>'local_ivr_reference_requires_review',
+                7=>'local_destination_reference_requires_review',
+                12=>'local_destination_reference_requires_review',
+                14=>'local_recording_reference_requires_review',
+                16=>'local_announcement_reference_requires_review',
+                17=>'local_announcement_reference_requires_review',
+                21=>'local_callback_reference_requires_review',
+            ] as $column=>$code) {
+                if (($row[$column]??null)!==null && $row[$column]!=='') {
+                    $add('queues',$code,$row,'review');
+                }
             }
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {

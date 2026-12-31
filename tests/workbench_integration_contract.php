@@ -111,6 +111,8 @@ try {
         'workbench exposes dedicated ringgroups capture and export profile');
     contractCheck(strpos($html,'<option value="ivr"')!==false && strpos($html,'IVRs</option>')!==false,
         'workbench exposes dedicated IVR capture and export profile');
+    contractCheck(strpos($html,'<option value="queues"')!==false && strpos($html,'Queues</option>')!==false,
+        'workbench exposes dedicated queues capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -170,6 +172,23 @@ try {
     $html=$makeRequest('POST',$ivrComparePost);
     contractCheck(strpos($html,'ivr entries')!==false && strpos($html,'Review required')!==false,
         'GUI compares IVR selections and destinations through the shared engine');
+    $queues=(string)file_get_contents(__DIR__.'/fixtures/queues.json');
+    $queuePost=$post('validate_reference',$csrf,$queues);
+    $queuePost['collector_profile']='queues';
+    $html=$makeRequest('POST',$queuePost);
+    contractCheck(strpos($html,'local_ivr_reference_requires_review')!==false
+        && strpos($html,'local_destination_reference_requires_review')!==false
+        && strpos($html,'local_callback_reference_requires_review')!==false
+        && strpos($html,'local_announcement_reference_requires_review')!==false,
+        'GUI queue import flags local references for review');
+    $queueData=json_decode($queues,true,16,JSON_THROW_ON_ERROR);
+    $queueData['sections']['queues'][0][5]='60';
+    $queueData=signCapture($queueData);
+    $queueComparePost=$post('compare',$csrf,$queues,ConfigurationCapture::encode($queueData));
+    $queueComparePost['collector_profile']='queues';
+    $html=$makeRequest('POST',$queueComparePost);
+    contractCheck(strpos($html,'queues')!==false && strpos($html,'Review required')!==false,
+        'GUI compares queue settings through the shared engine');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

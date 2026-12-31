@@ -119,6 +119,17 @@ namespace {
             && strpos($ivrCommand,'`ivr_details`.`id`')!==false
             && strpos($ivrCommand,'`ivr_entries`.`secret`')===false,
             'IVR CLI query uses logical parent names and only approved columns');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/queues.json');
+        [$status,$output]=invokeCommand('capture','queues');
+        $queueCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $queueCapture['profile']==='queues'
+            && count($queueCapture['sections']['queues'])===2,'CLI capture supports dedicated queues profile');
+        $queueCommand=$compiler->describe('queues')['command'];
+        assertContract(strpos($queueCommand,'`queues_config`.`extension`')!==false
+            && strpos($queueCommand,'`queues_config`.`maxwait`')!==false
+            && strpos($queueCommand,'`queues_config`.`password`')===false
+            && strpos($queueCommand,'queues_details')===false,
+            'queue CLI query includes approved settings and excludes password/details data');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');

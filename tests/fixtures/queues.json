@@ -1,0 +1,21 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profile": "queues",
+  "source": "synthetic-queues-reference",
+  "captured_at": "2026-01-15T12:00:00Z",
+  "database_family": "MariaDB",
+  "sections": {
+    "framework": [["17.0.1"]],
+    "pending_reload": [["false"]],
+    "queues": [
+      ["600", "Main Support", "*", "", "yes", "30", "2", "app-blackhole,hangup,1", "no", "yes", "no", "no", "", "no", "0", "", "1", "2", "wav", "yes", "no", "callback-600"],
+      ["700", "After Hours", "", "", "no", "45", "", "from-did-direct,200,1", "no", "no", "yes", "yes", "", "no", "0", "", "", "", "wav", "no", "no", ""]
+    ]
+  },
+  "hashes": {
+    "framework": "dcbd6799ad1ee69582027b43f6bdf5526728b95f47a4d13e95ead3cbfe919ca3",
+    "pending_reload": "80ce3eefb8236c751a799284c7d4912d0e2a8f4cfc4744f36435fe6f2e8ae1b2",
+    "queues": "51813dfad048091454898cf32623a4e914aadd510277020d71ed1a4fd560fca5"
+  }
+}

@@ -19,6 +19,7 @@ COLUMNS={
  'outbound_route_trunks':{'route_id','trunk_id','seq'},
  'ringgroups':{'grpnum','description','strategy','grptime','grppre','grplist','annmsg_id','postdest','alertinfo','remotealert_id','needsconf','toolate_id','ringing','cwignore','cfignore','cpickup','recording','progress','elsewhere','rvolume'},
  'ivr_details':{'id','name','announcement'},'ivr_entries':{'ivr_id','selection','dest'},
+ 'queues_config':{'extension','descr','grppre','alertinfo','ringing','maxwait','ivr_id','dest','cwignore','queuewait','use_queue_context','togglehint','qnoanswer','callconfirm','callconfirm_id','qregex','agentannounce_id','joinannounce_id','monitor_type','monitor_heard','monitor_spoken','callback_id'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -39,6 +40,15 @@ class RegistryContract(unittest.TestCase):
         self.assertEqual(set(RULES['profiles']['ringgroups']),{'framework','pending_reload','ringgroups'})
         self.assertEqual(set(RULES['profiles']['ivr']),{'framework','pending_reload','ivrs','ivr_entries'})
         self.assertEqual(RULES['sections']['ivr_entries']['joins'],[{'table':'ivr_details','left':'ivr_entries.ivr_id','right':'ivr_details.id'}])
+        self.assertEqual(set(RULES['profiles']['queues']),{'framework','pending_reload','queues'})
+        self.assertEqual(list(RULES['sections']['queues']['fields'].values()),[
+            'queues_config.extension','queues_config.descr','queues_config.grppre','queues_config.alertinfo',
+            'queues_config.ringing','queues_config.maxwait','queues_config.ivr_id','queues_config.dest',
+            'queues_config.cwignore','queues_config.queuewait','queues_config.use_queue_context','queues_config.togglehint',
+            'queues_config.qnoanswer','queues_config.callconfirm','queues_config.callconfirm_id','queues_config.qregex',
+            'queues_config.agentannounce_id','queues_config.joinannounce_id','queues_config.monitor_type',
+            'queues_config.monitor_heard','queues_config.monitor_spoken','queues_config.callback_id'])
+        self.assertNotIn('password',RULES['sections']['queues']['fields'])
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())
