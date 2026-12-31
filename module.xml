@@ -2,13 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.17</version>
+  <version>0.1.18</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
-  *0.1.17 Experimental module* Adds a dedicated metadata-only FreePBX recordings capture, import, review and comparison profile.
+  *0.1.18 Experimental module* Adds an isolated read-only System Recordings media dependency verifier.
   </changelog>
   <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
   <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>
