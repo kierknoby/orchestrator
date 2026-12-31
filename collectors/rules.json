@@ -41,6 +41,12 @@
       "framework",
       "pending_reload",
       "ringgroups"
+    ],
+    "ivr": [
+      "framework",
+      "pending_reload",
+      "ivrs",
+      "ivr_entries"
     ]
   },
   "sections": {
@@ -210,6 +216,30 @@
         "volume": "ringgroups.rvolume"
       },
       "maximum": 5000
+    },
+    "ivrs": {
+      "table": "ivr_details",
+      "fields": {
+        "name": "ivr_details.name",
+        "recording_id": "ivr_details.announcement"
+      },
+      "maximum": 5000
+    },
+    "ivr_entries": {
+      "table": "ivr_entries",
+      "fields": {
+        "ivr_name": "ivr_details.name",
+        "selection": "ivr_entries.selection",
+        "destination": "ivr_entries.dest"
+      },
+      "joins": [
+        {
+          "table": "ivr_details",
+          "left": "ivr_entries.ivr_id",
+          "right": "ivr_details.id"
+        }
+      ],
+      "maximum": 20000
     }
   }
 }

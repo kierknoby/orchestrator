@@ -13,6 +13,7 @@ $ref=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
 $target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
 $extensionFile=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
 $ringgroupsFile=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
+$ivrFile=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -159,6 +160,58 @@ foreach ($ringPlan['projection_issues'] as $issue) {
 check($ringPlan['status']==='blocked_review_required' && $ringUnsupported
     && $ringPlan['candidates'][0]['state']==='unsupported_review_only',
     'ringgroup reconciliation differences are explicitly blocked and marked unsupported');
+$ivr=$engine->import($ivrFile);
+check($ivr['profile']==='ivr' && count($ivr['sections']['ivrs'])===2 && count($ivr['sections']['ivr_entries'])===3,
+    'dedicated IVR profile imports logical parent names and entries');
+$ivrValidation=$engine->validate($ivrFile);
+$ivrReviewCodes=array_column($ivrValidation['issues'],'code');
+check(in_array('local_recording_reference_requires_review',$ivrReviewCodes,true)
+    && in_array('local_destination_reference_requires_review',$ivrReviewCodes,true),
+    'IVR recordings and local destinations require review');
+$ivrChanged=$ivr;
+$ivrChanged['sections']['ivr_entries'][0][1]='9';
+$ivrChanged['sections']['ivr_entries'][0][2]='ext-local,900,1';
+$ivrChanged=signFixture($ivrChanged);
+$ivrCompare=$engine->compare($ivrFile,ConfigurationCapture::encode($ivrChanged));
+check(isset($ivrCompare['sections']['ivrs'],$ivrCompare['sections']['ivr_entries'])
+    && !$ivrCompare['sections']['ivr_entries']['matches']
+    && $ivrCompare['sections']['ivr_entries']['missing'][0][0]==='Main Menu',
+    'IVR comparison preserves selection and destination under parent name');
+$ivrDuplicateName=$ivr;
+$ivrDuplicateName['sections']['ivrs'][]=['Main Menu','other.wav'];
+$ivrDuplicateName=signFixture($ivrDuplicateName);
+$ivrNameBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($ivrDuplicateName))['issues'] as $issue) {
+    if ($issue['section']==='ivrs' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $ivrNameBlocked=true; }
+}
+check($ivrNameBlocked,'duplicate IVR names are blocked as ambiguous logical identities');
+$ivrDuplicateSelection=$ivr;
+$ivrDuplicateSelection['sections']['ivr_entries'][]=$ivrDuplicateSelection['sections']['ivr_entries'][0];
+$ivrDuplicateSelection=signFixture($ivrDuplicateSelection);
+$ivrSelectionBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($ivrDuplicateSelection))['issues'] as $issue) {
+    if ($issue['code']==='duplicate_ivr_selection' && $issue['severity']==='block') { $ivrSelectionBlocked=true; }
+}
+check($ivrSelectionBlocked,'duplicate selections within an IVR are blocked');
+$ivrOrphan=$ivr;
+$ivrOrphan['sections']['ivr_entries'][]=['Unlisted IVR','5','app-blackhole,hangup,1'];
+$ivrOrphan=signFixture($ivrOrphan);
+$ivrOrphanBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($ivrOrphan))['issues'] as $issue) {
+    if ($issue['code']==='orphaned_or_ambiguous_parent_ivr' && $issue['severity']==='block') { $ivrOrphanBlocked=true; }
+}
+check($ivrOrphanBlocked,'orphaned IVR entries are blocked');
+$ivrChangedParent=$ivr;
+$ivrChangedParent['sections']['ivrs'][0][1]='updated.wav';
+$ivrChangedParent=signFixture($ivrChangedParent);
+$ivrPlan=$engine->plan(ConfigurationCapture::encode($ivrChangedParent),$ivrFile);
+$ivrUnsupported=false;
+foreach ($ivrPlan['projection_issues'] as $issue) {
+    if (($issue['section']??null)==='ivrs' && ($issue['code']??null)==='unsupported_reconciliation_difference') { $ivrUnsupported=true; }
+}
+check($ivrPlan['status']==='blocked_review_required' && $ivrUnsupported
+    && $ivrPlan['candidates'][0]['state']==='unsupported_review_only',
+    'IVR corrective differences are explicitly blocked and review-only');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');

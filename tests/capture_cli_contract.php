@@ -107,6 +107,18 @@ namespace {
         assertContract(strpos($ringCommand,'`ringgroups`.`grpnum`')!==false
             && strpos($ringCommand,'`ringgroups`.`rvolume`')!==false
             && strpos($ringCommand,'`ringgroups`.`password`')===false,'ringgroups CLI command contains allowlisted columns only');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/ivr.json');
+        [$status,$output]=invokeCommand('capture','ivr');
+        $ivrCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $ivrCapture['profile']==='ivr'
+            && count($ivrCapture['sections']['ivr_entries'])===3,'CLI capture supports dedicated IVR profile');
+        $ivrCommand=$compiler->describe('ivr')['command'];
+        assertContract(strpos($ivrCommand,'`ivr_entries`.`selection`')!==false
+            && strpos($ivrCommand,'`ivr_details`.`name`')!==false
+            && strpos($ivrCommand,'`ivr_entries`.`ivr_id`')!==false
+            && strpos($ivrCommand,'`ivr_details`.`id`')!==false
+            && strpos($ivrCommand,'`ivr_entries`.`secret`')===false,
+            'IVR CLI query uses logical parent names and only approved columns');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');

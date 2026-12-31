@@ -109,6 +109,8 @@ try {
         'GUI capture is primary, reference import is obvious, and advanced options are secondary');
     contractCheck(strpos($html,'<option value="ringgroups"')!==false && strpos($html,'Ring groups</option>')!==false,
         'workbench exposes dedicated ringgroups capture and export profile');
+    contractCheck(strpos($html,'<option value="ivr"')!==false && strpos($html,'IVRs</option>')!==false,
+        'workbench exposes dedicated IVR capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -146,6 +148,28 @@ try {
     contractCheck(strpos($exportedHtml,'Download validated capture (.json)')!==false
         && strpos($exportedHtml,'"profile":"ringgroups"')!==false,
         'GUI imports and exports ringgroups references using the dedicated profile');
+    $ivr=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
+    $ivrPost=$post('validate_reference',$csrf,$ivr);
+    $ivrPost['collector_profile']='ivr';
+    $html=$makeRequest('POST',$ivrPost);
+    contractCheck(strpos($html,'local_recording_reference_requires_review')!==false
+        && strpos($html,'local_destination_reference_requires_review')!==false,
+        'GUI IVR import flags local recordings and destinations for review');
+    $ivrExportPost=$post('export_reference',$csrf,$ivr);
+    $ivrExportPost['collector_profile']='ivr';
+    $html=$makeRequest('POST',$ivrExportPost);
+    $ivrExportHtml=html_entity_decode($html,ENT_QUOTES|ENT_HTML5,'UTF-8');
+    contractCheck(strpos($ivrExportHtml,'Download validated capture (.json)')!==false
+        && strpos($ivrExportHtml,'"profile":"ivr"')!==false,
+        'GUI exports IVR references using the dedicated profile');
+    $ivrData=json_decode($ivr,true,16,JSON_THROW_ON_ERROR);
+    $ivrData['sections']['ivr_entries'][0][2]='ext-local,999,1';
+    $ivrData=signCapture($ivrData);
+    $ivrComparePost=$post('compare',$csrf,$ivr,ConfigurationCapture::encode($ivrData));
+    $ivrComparePost['collector_profile']='ivr';
+    $html=$makeRequest('POST',$ivrComparePost);
+    contractCheck(strpos($html,'ivr entries')!==false && strpos($html,'Review required')!==false,
+        'GUI compares IVR selections and destinations through the shared engine');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

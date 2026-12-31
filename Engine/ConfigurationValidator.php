@@ -21,6 +21,7 @@ final class ConfigurationValidator
             'extensions'=>[0],'devices'=>[0],'inbound_routes'=>[0,1],
             'outbound_routes'=>[0],'route_sequence'=>[0],'trunks'=>[0],'trunk_sequences'=>[0,1],
             'ringgroups'=>[0],
+            'ivrs'=>[0],'ivr_entries'=>[0,1],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -38,6 +39,24 @@ final class ConfigurationValidator
         }
         foreach ($sections['ringgroups']??[] as $row) {
             $add('ringgroups','local_recording_destination_references_require_review',$row,'review');
+        }
+        foreach ($sections['ivrs']??[] as $row) {
+            $add('ivrs','local_recording_reference_requires_review',$row,'review');
+        }
+        foreach ($sections['ivr_entries']??[] as $row) {
+            $parent=$row[0]??null;
+            if ($parent===null || $parent==='' || !isset($indexes['ivrs'][ConfigurationCapture::encode([$parent])])) {
+                $add('ivr_entries','orphaned_or_ambiguous_parent_ivr',$row,'block');
+            }
+            $add('ivr_entries','local_destination_reference_requires_review',$row,'review');
+        }
+        if (isset($sections['ivr_entries'])) {
+            $selections=[];
+            foreach ($sections['ivr_entries'] as $row) {
+                $key=ConfigurationCapture::encode([$row[0]??null,$row[1]??null]);
+                if (isset($selections[$key])) { $add('ivr_entries','duplicate_ivr_selection',$row,'block'); }
+                $selections[$key]=true;
+            }
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {
             $add('pending_reload','pending_or_unknown_apply_config',$sections['pending_reload'],'block');

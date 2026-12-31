@@ -21,12 +21,15 @@ final class RuleRegistry
         'trunks'=>['trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'],
         'outbound_route_trunks'=>['route_id','trunk_id','seq'],
         'ringgroups'=>['grpnum','description','strategy','grptime','grppre','grplist','annmsg_id','postdest','alertinfo','remotealert_id','needsconf','toolate_id','ringing','cwignore','cfignore','cpickup','recording','progress','elsewhere','rvolume'],
+        'ivr_details'=>['id','name','announcement'],
+        'ivr_entries'=>['ivr_id','selection','dest'],
     ];
     private const JOINS = [
         'outbound_route_sequence.route_id=outbound_routes.route_id',
         'outbound_route_patterns.route_id=outbound_routes.route_id',
         'outbound_route_trunks.route_id=outbound_routes.route_id',
         'outbound_route_trunks.trunk_id=trunks.trunkid',
+        'ivr_entries.ivr_id=ivr_details.id',
     ];
     private const FILTERS = [
         'framework'=>['modules','modulename','framework'],
