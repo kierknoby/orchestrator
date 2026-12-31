@@ -69,6 +69,11 @@
       "framework",
       "pending_reload",
       "recordings"
+    ],
+    "recording_ids": [
+      "framework",
+      "pending_reload",
+      "recording_ids"
     ]
   },
   "sections": {
@@ -355,6 +360,15 @@
       },
       "filter": "recordings_exclude_native_placeholder",
       "maximum": 5000
+    },
+    "recording_ids": {
+      "table": "recordings",
+      "fields": {
+        "id": "recordings.id",
+        "displayname": "recordings.displayname"
+      },
+      "filter": "recordings_exclude_native_placeholder",
+      "maximum": 20000
     }
   }
 }

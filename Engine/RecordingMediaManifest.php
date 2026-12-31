@@ -13,7 +13,7 @@ final class RecordingMediaManifest
     public const MAX_BYTES=1048576;
 
     /** Build a manifest with one verifier result per recordings row. */
-    public function create(string $captureInput,array $verifications): array
+    public function create(string $captureInput,array $verifications,?string $idCaptureInput=null): array
     {
         $capture=$this->recordingsCapture($captureInput);
         if (!$this->isList($verifications) || count($verifications)!==count($capture['sections']['recordings'])) {
@@ -34,15 +34,17 @@ final class RecordingMediaManifest
             }
             $recordings[]=['displayname'=>$row[0],'verification'=>$verification];
         }
-        return ['version'=>self::VERSION,'capture'=>[
+        $manifest=['version'=>self::VERSION,'capture'=>[
             'source'=>$capture['source'],'profile'=>$capture['profile'],'captured_at'=>$capture['captured_at'],
             'recordings_sha256'=>$capture['hashes']['recordings']],'recordings'=>$recordings];
+        if ($idCaptureInput!==null) { $manifest['recording_ids']=$this->validatedIdMap($idCaptureInput,$capture); }
+        return $manifest;
     }
 
     /** Deterministic canonical JSON envelope with a SHA-256 integrity field. */
-    public function encode(string $captureInput,array $verifications): string
+    public function encode(string $captureInput,array $verifications,?string $idCaptureInput=null): string
     {
-        $manifest=$this->canonicalValue($this->create($captureInput,$verifications));
+        $manifest=$this->canonicalValue($this->create($captureInput,$verifications,$idCaptureInput));
         $integrity=hash('sha256',self::canonical($manifest));
         $manifest['integrity_sha256']=$integrity;
         $manifest=$this->canonicalValue($manifest);
@@ -52,14 +54,14 @@ final class RecordingMediaManifest
     }
 
     /** Validate and return ordered per-recording verifier results for comparison. */
-    public function parse(string $input,string $captureInput): array
+    public function parse(string $input,string $captureInput,?string $idCaptureInput=null): array
     {
         if (strlen($input)>self::MAX_BYTES) { throw new \InvalidArgumentException('Media manifest exceeds 1 MB.'); }
         $decoded=json_decode($input,false,32,JSON_THROW_ON_ERROR);
         if (!($decoded instanceof \stdClass)) { throw new \InvalidArgumentException('Media manifest must be a JSON object.'); }
         $manifest=$this->objectToArray($decoded,0);
-        if (!is_array($manifest) || array_diff(array_keys($manifest),['version','capture','recordings','integrity_sha256'])
-            || count($manifest)!==4 || ($manifest['version']??null)!==self::VERSION
+        if (!is_array($manifest) || array_diff(array_keys($manifest),['version','capture','recordings','recording_ids','integrity_sha256'])
+            || !in_array(count($manifest),[4,5],true) || ($manifest['version']??null)!==self::VERSION
             || !is_array($manifest['capture']??null) || !is_array($manifest['recordings']??null)
             || !is_string($manifest['integrity_sha256']??null)
             || !preg_match('/^[a-f0-9]{64}$/D',$manifest['integrity_sha256'])) {
@@ -105,7 +107,89 @@ final class RecordingMediaManifest
             }
             $validated[]=['displayname'=>$row[0],'verification'=>$verification];
         }
-        return ['version'=>self::VERSION,'capture'=>$binding,'recordings'=>$validated];
+        $result=['version'=>self::VERSION,'capture'=>$binding,'recordings'=>$validated];
+        if (array_key_exists('recording_ids',$manifest)) {
+            $idMap=$this->validateEmbeddedIdMap($manifest['recording_ids'],$capture);
+            if ($idCaptureInput!==null && $this->validatedIdMap($idCaptureInput,$capture)!==$idMap) {
+                throw new \InvalidArgumentException('Recording ID map does not match the supplied allowlisted capture.');
+            }
+            $result['recording_ids']=$idMap;
+        } elseif ($idCaptureInput!==null) {
+            throw new \InvalidArgumentException('Media manifest has no bound local recording ID map.');
+        }
+        return $result;
+    }
+
+    private function validatedIdMap(string $input,array $capture,bool $requireComplete=true): array
+    {
+        $ids=(new ConfigurationCapture(new CommandCompiler()))->parse($input);
+        if ($ids['profile']!=='recording_ids' || $ids['source']!==$capture['source']) {
+            throw new \InvalidArgumentException('An allowlisted same-target recording ID capture is required.');
+        }
+        foreach (['framework','pending_reload'] as $environmentSection) {
+            if (($ids['sections'][$environmentSection]??null)!==($capture['sections'][$environmentSection]??null)) {
+                throw new \InvalidArgumentException('Recording ID capture environment does not match the recordings capture.');
+            }
+        }
+        return $this->validateIdRows($ids['sections']['recording_ids'],$capture,[
+            'source'=>$ids['source'],'captured_at'=>$ids['captured_at'],
+            'recordings_sha256'=>hash('sha256',ConfigurationCapture::encode($capture['sections']['recordings']))],$requireComplete);
+    }
+
+    /** Validate and normalize the separately captured allowlisted ID map. */
+    public function parseIdCapture(string $input,string $captureInput,bool $requireComplete=true): array
+    {
+        $capture=$this->recordingsCapture($captureInput);
+        return $this->validatedIdMap($input,$capture,$requireComplete);
+    }
+
+    private function validateEmbeddedIdMap($map,array $capture): array
+    {
+        if (!is_array($map) || array_diff(array_keys($map),['source','captured_at','recordings_sha256','items'])
+            || count($map)!==4 || ($map['source']??null)!==$capture['source']
+            || !is_string($map['captured_at']??null) || !is_array($map['items']??null)
+            || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D',$map['captured_at'])) {
+            throw new \InvalidArgumentException('Embedded recording ID map binding is malformed.');
+        }
+        return $this->validateIdRows($map['items'],$capture,$map);
+    }
+
+    private function validateIdRows(array $rows,array $capture,?array $binding=null,bool $requireComplete=true): array
+    {
+        $idCapturedAt=$binding['captured_at']??$capture['captured_at'];
+        $captureTime=strtotime($capture['captured_at']); $idTime=is_string($idCapturedAt)?strtotime($idCapturedAt):false;
+        if ($captureTime===false || $idTime===false || abs($captureTime-$idTime)>900) {
+            throw new \InvalidArgumentException('Recording ID capture is not contemporaneous with its recordings definition capture.');
+        }
+        $definitions=[];
+        foreach ($capture['sections']['recordings'] as $row) {
+            if ($row[0]==='' || isset($definitions[$row[0]])) { throw new \InvalidArgumentException('Recording definitions contain ambiguous display names.'); }
+            $definitions[$row[0]]=true;
+        }
+        if (!$this->isList($rows) || count($rows)>count($definitions) || ($requireComplete && count($rows)!==count($definitions))) {
+            throw new \InvalidArgumentException('Recording ID map is incomplete or ambiguous.');
+        }
+        $seenIds=[]; $seenNames=[]; $items=[];
+        foreach ($rows as $row) {
+            if (!is_array($row) || count($row)!==2) { throw new \InvalidArgumentException('Recording ID map contains malformed entries.'); }
+            if (count($row)===2 && isset($row['id'],$row['displayname']) && !array_diff(array_keys($row),['id','displayname'])) {
+                $id=$row['id']; $name=$row['displayname'];
+            } elseif (array_keys($row)===[0,1]) { $id=$row[0]; $name=$row[1]; }
+            else { throw new \InvalidArgumentException('Recording ID map contains malformed entries.'); }
+            if (!is_string($id) || !preg_match('/^[1-9][0-9]{0,19}$/D',$id) || !is_string($name) || $name==''
+                || !isset($definitions[$name]) || isset($seenIds[$id]) || isset($seenNames[$name])) {
+                throw new \InvalidArgumentException('Recording ID map contains duplicate IDs, ambiguous names, or inconsistent definitions.');
+            }
+            $seenIds[$id]=true; $seenNames[$name]=true;
+            $items[]=['id'=>$id,'displayname'=>$name];
+        }
+        usort($items,static function($a,$b){return strcmp($a['displayname'],$b['displayname']);});
+        $recordingsHash=hash('sha256',ConfigurationCapture::encode($capture['sections']['recordings']));
+        if ($binding!==null && ($binding['recordings_sha256']??null)!==$recordingsHash) {
+            throw new \InvalidArgumentException('Recording ID map is not bound to the captured definitions.');
+        }
+        return ['source'=>$capture['source'],'captured_at'=>$idCapturedAt,
+            'recordings_sha256'=>$recordingsHash,'items'=>$items];
     }
 
     private function recordingsCapture(string $input): array

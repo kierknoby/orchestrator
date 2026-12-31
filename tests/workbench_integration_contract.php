@@ -13,11 +13,13 @@ final class WorkbenchCaptureTestEngine
 {
     private $engine;
     private $captureJson;
+    private $idCaptureJson;
     private $fail;
-    public function __construct(string $captureJson,bool $fail=false) { $this->engine=new OrchestrationEngine(); $this->captureJson=$captureJson; $this->fail=$fail; }
+    public function __construct(string $captureJson,bool $fail=false,string $idCaptureJson='') { $this->engine=new OrchestrationEngine(); $this->captureJson=$captureJson; $this->idCaptureJson=$idCaptureJson; $this->fail=$fail; }
     public function capture(string $profile='all'):string
     {
         if ($this->fail) { throw new RuntimeException('Synthetic local capture failure.'); }
+        if ($profile==='recording_ids' && $this->idCaptureJson!=='') { return $this->idCaptureJson; }
         return $this->captureJson;
     }
     public function __call(string $name,array $arguments) { return $this->engine->$name(...$arguments); }
@@ -64,7 +66,7 @@ function runWorkbenchWorker(string $requestPath):void
 
     define('FREEPBX_IS_AUTH',true);
     $engine=isset($request['capture_json'])
-        ?new WorkbenchCaptureTestEngine($request['capture_json'],($request['capture_failure']??false)===true)
+        ?new WorkbenchCaptureTestEngine($request['capture_json'],($request['capture_failure']??false)===true,$request['id_capture_json']??'')
         :new OrchestrationEngine();
     if (isset($request['astvarlibdir'])) {
         $config=new class($request['astvarlibdir']) {
@@ -282,15 +284,24 @@ try {
     $captureMediaPost=$post('capture_media_target',$csrf,$recordings,$targetRecordings);
     $captureMediaPost['media_languages']='en,en_US';
     $captureMediaPost['media_formats']='wav';
-    $html=$makeRequest('POST',$captureMediaPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    $targetIdsData=['schema'=>2,'platform'=>'freepbx-config','profile'=>'recording_ids',
+        'source'=>$targetRecordingsData['source'],'captured_at'=>$targetRecordingsData['captured_at'],
+        'database_family'=>'MariaDB','sections'=>['framework'=>$targetRecordingsData['sections']['framework'],
+            'pending_reload'=>$targetRecordingsData['sections']['pending_reload'],
+            'recording_ids'=>[['805','After Hours'],['806','Welcome'],['807','Target Extra']]],'hashes'=>[]];
+    $targetIds=ConfigurationCapture::encode(signCapture($targetIdsData));
+    $html=$makeRequest('POST',$captureMediaPost,['capture_json'=>$targetRecordings,'id_capture_json'=>$targetIds,'astvarlibdir'=>$mediaTargetRoot]);
     contractCheck(strpos($html,'Media capture completed using current web process permissions.')!==false
         && strpos($html,'Download media envelope')!==false
         && strpos($html,$mediaTargetRoot)===false,
         'workbench creates and offers a local media envelope without exposing filesystem paths');
     preg_match('/<textarea id="orchestrator-media-target-export" hidden readonly>(.*?)<\/textarea>/s',$html,$mediaExportMatch);
     $targetEnvelopeJson=htmlspecialchars_decode($mediaExportMatch[1]??'',ENT_QUOTES);
-    contractCheck($targetEnvelopeJson!=='' && json_decode($targetEnvelopeJson,true,32,JSON_THROW_ON_ERROR)['schema']===1,
-        'local media download contains a schema-1 bound envelope');
+    $targetEnvelope=json_decode($targetEnvelopeJson,true,32,JSON_THROW_ON_ERROR);
+    contractCheck($targetEnvelopeJson!=='' && $targetEnvelope['schema']===1
+        && count($targetEnvelope['media_manifest']['recording_ids']['items'])===3
+        && isset($targetEnvelope['recording_id_capture']),
+        'local media download contains a schema-1 envelope with bound ID map and capture evidence');
     $compareMediaPost=$post('compare_media',$csrf,$recordings,$targetRecordings);
     $compareMediaPost['mediaReference']=$referenceEnvelopeJson;
     $compareMediaPost['mediaTarget']=$targetEnvelopeJson;

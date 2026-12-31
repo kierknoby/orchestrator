@@ -16,7 +16,7 @@ final class RecordingMediaCaptureWorkflow
     public const MAX_TOTAL_FILE_CHECKS=4000;
     public const MAX_TOTAL_HASHED_BYTES=536870912;
 
-    public function build(string $captureInput,string $soundsDirectory,array $languages,array $formats): array
+    public function build(string $captureInput,string $soundsDirectory,array $languages,array $formats,?string $idCaptureInput=null): array
     {
         $capture=(new ConfigurationCapture(new CommandCompiler()))->parse($captureInput);
         if ($capture['profile']!=='recordings') { throw new \InvalidArgumentException('Local capture did not produce the recordings profile.'); }
@@ -44,8 +44,9 @@ final class RecordingMediaCaptureWorkflow
             $verifications[]=$verifier->verify($row[1],$row[4]);
             $remainingBytes-=$verifications[count($verifications)-1]['hashed_bytes'];
         }
-        $manifest=(new RecordingMediaManifest())->encode($captureInput,$verifications);
+        $manifest=(new RecordingMediaManifest())->encode($captureInput,$verifications,$idCaptureInput);
         $envelope=['schema'=>1,'configuration_capture'=>$capture,'media_manifest'=>json_decode($manifest,true,32,JSON_THROW_ON_ERROR)];
+        if ($idCaptureInput!==null) { $envelope['recording_id_capture']=json_decode($idCaptureInput,true,16,JSON_THROW_ON_ERROR); }
         if (strlen(ConfigurationCapture::encode($envelope))>CommandCompiler::MAX_BYTES) {
             throw new \InvalidArgumentException('Capture-media envelope exceeds 2 MB.');
         }

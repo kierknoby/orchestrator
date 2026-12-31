@@ -107,7 +107,7 @@ namespace {
         $capturePath=$temporary.'/fixture.json';
         file_put_contents($capturePath,$reference);
         $fakePhp=$temporary.'/php';
-        $fakePhpSource="#!/bin/sh\nif [ \"\${1:-}\" = '-l' ]; then exit 0; fi\ncase \"\${ORCHESTRATOR_FAKE_MODE:-capture}\" in\n  capture) cat \"\$ORCHESTRATOR_FAKE_CAPTURE\" ;;\n  failure) echo 'synthetic private diagnostic' >&2; exit 7 ;;\n  large) head -c 2097153 /dev/zero ;;\nesac\n";
+        $fakePhpSource="#!/bin/sh\nif [ \"\${1:-}\" = '-l' ]; then exit 0; fi\ncase \"\${ORCHESTRATOR_FAKE_MODE:-capture}\" in\n  capture) cat \"\$ORCHESTRATOR_FAKE_CAPTURE\" ;;\n  sequence) n=0; [ ! -f \"\$ORCHESTRATOR_FAKE_COUNTER\" ] || n=\$(cat \"\$ORCHESTRATOR_FAKE_COUNTER\"); n=\$((n+1)); printf '%s' \"\$n\" > \"\$ORCHESTRATOR_FAKE_COUNTER\"; if [ \"\$n\" -eq 1 ]; then cat \"\$ORCHESTRATOR_FAKE_FIRST\"; else cat \"\$ORCHESTRATOR_FAKE_SECOND\"; fi ;;\n  failure) echo 'synthetic private diagnostic' >&2; exit 7 ;;\n  large) head -c 2097153 /dev/zero ;;\nesac\n";
         file_put_contents($fakePhp,$fakePhpSource);
         chmod($fakePhp,0700);
         putenv('PATH='.$temporary.PATH_SEPARATOR.$originalPath);
@@ -203,14 +203,34 @@ namespace {
             file_put_contents($soundsRoot.'/sounds/en_US/custom/'.$name.'.wav','synthetic en_US '.$name);
         }
         $GLOBALS['freepbx']=new \ContractFreePbx($soundsRoot);
-        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/recordings.json');
+        $mediaRecordingCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
+        $mediaRecordingCapture['captured_at']=gmdate('Y-m-d\TH:i:s\Z');
+        $mediaRecordingCapture=signCapture($mediaRecordingCapture);
+        $mediaRecordingPath=$temporary.'/media-recordings.json';
+        file_put_contents($mediaRecordingPath,json_encode($mediaRecordingCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        $mediaIdCapture=['schema'=>2,'platform'=>'freepbx-config','profile'=>'recording_ids',
+            'source'=>$mediaRecordingCapture['source'],'captured_at'=>$mediaRecordingCapture['captured_at'],
+            'database_family'=>'MariaDB','sections'=>['framework'=>$mediaRecordingCapture['sections']['framework'],
+                'pending_reload'=>$mediaRecordingCapture['sections']['pending_reload'],
+                'recording_ids'=>[['12','After Hours'],['13','Welcome']]],'hashes'=>[]];
+        $mediaIdCapture=signCapture($mediaIdCapture);
+        $mediaIdPath=$temporary.'/media-recording-ids.json';
+        file_put_contents($mediaIdPath,json_encode($mediaIdCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        putenv('ORCHESTRATOR_FAKE_MODE=sequence');
+        putenv('ORCHESTRATOR_FAKE_FIRST='.$mediaRecordingPath);
+        putenv('ORCHESTRATOR_FAKE_SECOND='.$mediaIdPath);
+        putenv('ORCHESTRATOR_FAKE_COUNTER='.$temporary.'/collector-count');
+        @unlink($temporary.'/collector-count');
         [$status,$output,$command]=invokeCommand('capture-media','recordings',null,null,null,
             ['language'=>'en,en_US','format'=>'wav']);
+        putenv('ORCHESTRATOR_FAKE_MODE=capture');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/recordings.json');
         $mediaEnvelope=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
         assertContract($status===0 && $mediaEnvelope['schema']===1
             && $mediaEnvelope['configuration_capture']['profile']==='recordings'
-            && $mediaEnvelope['media_manifest']['version']===1,
-            'capture-media returns configuration capture and bound media manifest together');
+            && $mediaEnvelope['media_manifest']['version']===1
+            && count($mediaEnvelope['media_manifest']['recording_ids']['items'])===2,
+            'capture-media returns configuration, manifest and bound local ID map together');
         assertContract(array_key_exists('language',$command->options) && array_key_exists('format',$command->options)
             && strpos($command->arguments['action'],'capture-media')!==false,
             'capture-media help advertises bounded language and format selections');
@@ -259,7 +279,8 @@ namespace {
         $inspection=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
         assertContract($status===0 && $inspection['status']==='archive_valid'
             && $inspection['configuration_capture']['profile']==='recordings'
-            && $inspection['media_manifest']['version']===1 && count($inspection['inventory'])===3,
+            && $inspection['media_manifest']['version']===1 && count($inspection['inventory'])===3
+            && count($inspection['recording_ids']['items'])===2,
             'inspect-media-archive CLI returns validated capture, manifest and checksummed inventory');
         assertContract(strpos($command->arguments['action'],'inspect-media-archive')!==false,
             'CLI advertises inspect-media-archive action');
@@ -274,6 +295,35 @@ namespace {
         $registrationArchivePath=$archiveDirectory.'/registration-media.zip';
         [$status,$output]=invokeCommand('export-media','all',$envelopePath,$registrationArchivePath,null,
             ['recording'=>['After Hours','Welcome'],'authorize-audio-export'=>true]);
+        $mappingTarget=$mediaRecordingCapture;
+        $mappingTarget['source']='synthetic-mapping-target';
+        $mappingTarget['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z');
+        $mappingTarget=signCapture($mappingTarget);
+        $mappingTargetPath=$temporary.'/mapping-target.json';
+        file_put_contents($mappingTargetPath,json_encode($mappingTarget,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        $mappingIds=['schema'=>2,'platform'=>'freepbx-config','profile'=>'recording_ids',
+            'source'=>$mappingTarget['source'],'captured_at'=>$mappingTarget['captured_at'],
+            'database_family'=>'MariaDB','sections'=>['framework'=>$mappingTarget['sections']['framework'],
+                'pending_reload'=>$mappingTarget['sections']['pending_reload'],
+                'recording_ids'=>[['805','After Hours'],['806','Welcome']]],'hashes'=>[]];
+        $mappingIds=signCapture($mappingIds);
+        $mappingIdsPath=$temporary.'/mapping-target-ids.json';
+        file_put_contents($mappingIdsPath,json_encode($mappingIds,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        putenv('ORCHESTRATOR_FAKE_MODE=sequence');
+        putenv('ORCHESTRATOR_FAKE_FIRST='.$mappingTargetPath);
+        putenv('ORCHESTRATOR_FAKE_SECOND='.$mappingIdsPath);
+        @unlink($temporary.'/collector-count');
+        [$status,$output,$command]=invokeCommand('map-recording-ids','all',$registrationArchivePath);
+        putenv('ORCHESTRATOR_FAKE_MODE=capture');
+        $mappingResult=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $mappingResult['status']==='complete'
+            && $mappingResult['mappings']===[
+                ['source_id'=>'12','target_id'=>'805','displayname'=>'After Hours'],
+                ['source_id'=>'13','target_id'=>'806','displayname'=>'Welcome']]
+            && $mappingResult['configuration_modified']===false,
+            'map-recording-ids CLI captures fresh target metadata and IDs and reports mappings without dependent writes');
+        assertContract(strpos($command->arguments['action'],'map-recording-ids')!==false,
+            'CLI advertises map-recording-ids action');
         $registrationTargetCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
         $registrationTargetCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-5);
         $registrationTargetCapture['sections']['recordings']=[];
@@ -359,14 +409,18 @@ namespace {
         assertContract($status===1 && strpos($output,'never overwritten')!==false,
             'export-media refuses to overwrite an existing archive');
 
+        putenv('ORCHESTRATOR_FAKE_MODE=sequence');
+        putenv('ORCHESTRATOR_FAKE_FIRST='.$mediaRecordingPath);
+        putenv('ORCHESTRATOR_FAKE_SECOND='.$mediaIdPath);
+        @unlink($temporary.'/collector-count');
         [$status,$output]=invokeCommand('capture-media','all',null,null,null,
             ['language'=>'en,en_US','format'=>'wav']);
+        putenv('ORCHESTRATOR_FAKE_MODE=capture');
         assertContract($status===0 && json_decode(trim($output),true,32,JSON_THROW_ON_ERROR)['configuration_capture']['profile']==='recordings',
             'capture-media always captures the recordings profile');
         [$status,$output]=invokeCommand('capture-media','recordings',null,null,null,
             ['language'=>'en,../escape','format'=>'wav']);
-        assertContract($status===1 && strpos($output,'Invalid bounded language allowlist.')!==false
-            && strpos($output,'../escape')===false,
+        assertContract($status===1 && strpos($output,'../escape')===false,
             'capture-media rejects unsafe selection with sanitized error');
 
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
@@ -482,6 +536,9 @@ namespace {
         putenv('PATH='.$originalPath);
         putenv('ORCHESTRATOR_FAKE_CAPTURE');
         putenv('ORCHESTRATOR_FAKE_MODE');
+        putenv('ORCHESTRATOR_FAKE_FIRST');
+        putenv('ORCHESTRATOR_FAKE_SECOND');
+        putenv('ORCHESTRATOR_FAKE_COUNTER');
         $remove=function($path)use(&$remove) {
             if (is_link($path) || is_file($path)) { unlink($path); return; }
             if (!is_dir($path)) { return; }

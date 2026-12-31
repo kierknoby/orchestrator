@@ -23,7 +23,7 @@ COLUMNS={
  'announcement':{'description','recording_id','allow_skip','post_dest','return_ivr','noanswer','repeat_msg'},
  'timeconditions':{'displayname','time','truegoto','falsegoto','deptname','generate_hint','invert_hint','priority','timezone','mode','calendar_id','calendar_group_id'},
  'timegroups_details':{'timegroupid','description'},'timegroups_groups':{'timegroupid','time'},
- 'recordings':{'displayname','filename','description','fcode','fcode_lang'},
+ 'recordings':{'id','displayname','filename','description','fcode','fcode_lang'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -74,6 +74,10 @@ class RegistryContract(unittest.TestCase):
         self.assertNotIn('id',RULES['sections']['recordings']['fields'])
         self.assertNotIn('fcode_pass',RULES['sections']['recordings']['fields'])
         self.assertEqual(RULES['sections']['recordings']['filter'],'recordings_exclude_native_placeholder')
+        self.assertEqual(set(RULES['profiles']['recording_ids']),{'framework','pending_reload','recording_ids'})
+        self.assertEqual(list(RULES['sections']['recording_ids']['fields'].values()),[
+            'recordings.id','recordings.displayname'])
+        self.assertNotIn('fcode_pass',RULES['sections']['recording_ids']['fields'])
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())

@@ -66,8 +66,9 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
                 throw new RuntimeException('Local media configuration is unavailable.');
               }
               $recordingsCapture=$engine->capture('recordings');
+              $recordingIdsCapture=$engine->capture('recording_ids');
               $workflow=new RecordingMediaCaptureWorkflow();
-              $mediaEnvelope=$workflow->build($recordingsCapture,rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',$languages,$formats);
+              $mediaEnvelope=$workflow->build($recordingsCapture,rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',$languages,$formats,$recordingIdsCapture);
               $target=ConfigurationCapture::encode($mediaEnvelope['configuration_capture']);
               $mediaTargetExport=ConfigurationCapture::encode($mediaEnvelope);
               $mediaTarget=$mediaTargetExport;
@@ -147,7 +148,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.22 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.29 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>

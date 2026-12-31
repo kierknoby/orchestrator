@@ -85,6 +85,7 @@ final class RecordingMediaArchiveInspector
             throw new \InvalidArgumentException('Archive file count or selected audio inventory is incomplete.');
         }
         return ['status'=>'archive_valid','configuration_capture'=>$captureEnvelope['capture'],'media_manifest'=>$captureEnvelope['manifest'],
+            'recording_ids'=>$captureEnvelope['manifest']['recording_ids']??null,
             'inventory'=>$verified,'files'=>count($entries),'audio_bytes'=>$totalAudio,'archive_sha256'=>hash('sha256',$bytes)];
     }
 
@@ -224,12 +225,17 @@ final class RecordingMediaArchiveInspector
             || !isset($decoded->configuration_capture,$decoded->media_manifest)) {
             throw new \InvalidArgumentException('Embedded capture-media envelope is malformed.');
         }
+        if (array_diff(array_keys(get_object_vars($decoded)),['schema','configuration_capture','media_manifest','recording_id_capture'])) {
+            throw new \InvalidArgumentException('Embedded capture-media envelope has unknown fields.');
+        }
         $captureInput=json_encode($decoded->configuration_capture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
         $capture=(new ConfigurationCapture(new CommandCompiler()))->parse($captureInput);
         if ($capture['profile']!=='recordings') { throw new \InvalidArgumentException('Embedded capture must use the recordings profile.'); }
         $manifestInput=json_encode($decoded->media_manifest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
-        $manifest=(new RecordingMediaManifest())->parse($manifestInput,ConfigurationCapture::encode($capture));
-        return ['capture'=>$capture,'manifest'=>$manifest];
+        $idCaptureInput=isset($decoded->recording_id_capture)
+            ?json_encode($decoded->recording_id_capture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE):null;
+        $manifest=(new RecordingMediaManifest())->parse($manifestInput,ConfigurationCapture::encode($capture),$idCaptureInput);
+        return ['capture'=>$capture,'manifest'=>$manifest,'recording_id_capture'=>$idCaptureInput===null?null:json_decode($idCaptureInput,true,16,JSON_THROW_ON_ERROR)];
     }
 
     private function validateIndex(string $input): array

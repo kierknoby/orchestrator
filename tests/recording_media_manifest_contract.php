@@ -68,6 +68,27 @@ manifestCheck(strpos($encoded,'absolute_path')===false && strpos($encoded,'passw
     'manifest contains no filesystem paths, credentials, or audio payload');
 manifestCheck($encoded===$manifest->encode($captureJson,$verification),'manifest encoding is deterministic');
 
+$idCapture=signCaptureFixture([
+    'schema'=>2,'platform'=>'freepbx-config','profile'=>'recording_ids','source'=>'pbx-reference',
+    'captured_at'=>'2026-01-15T12:00:01Z','database_family'=>'MariaDB',
+    'sections'=>['framework'=>[['17.0.1']],'pending_reload'=>[['false']],
+        'recording_ids'=>[['41','After Hours'],['92','Welcome']]],'hashes'=>[]]);
+$idCaptureJson=ConfigurationCapture::encode($idCapture);
+$withIds=$manifest->encode($captureJson,$verification,$idCaptureJson);
+$withIdsDecoded=$manifest->parse($withIds,$captureJson,$idCaptureJson);
+manifestCheck($withIdsDecoded['recording_ids']['items']===[
+    ['id'=>'41','displayname'=>'After Hours'],['id'=>'92','displayname'=>'Welcome']],
+    'manifest binds explicitly allowlisted local IDs to unique captured display names');
+manifestCheck(strpos($withIds,'fcode_pass')===false && strpos($withIds,'password')===false,
+    'bound recording ID manifest never exports feature-code passwords');
+$duplicateIds=$idCapture; $duplicateIds['sections']['recording_ids'][1][0]='41'; $duplicateIds=signCaptureFixture($duplicateIds);
+try { $manifest->encode($captureJson,$verification,ConfigurationCapture::encode($duplicateIds)); manifestCheck(false,'duplicate local IDs rejected'); }
+catch (InvalidArgumentException $exception) { manifestCheck(true,'duplicate local IDs rejected'); }
+$ambiguousCapture=$capture; $ambiguousCapture['sections']['recordings'][]=$ambiguousCapture['sections']['recordings'][0];
+$ambiguousCapture=signCaptureFixture($ambiguousCapture);
+try { $manifest->encode(ConfigurationCapture::encode($ambiguousCapture),makeMediaFixture($ambiguousCapture['sections']['recordings']),$idCaptureJson); manifestCheck(false,'ambiguous display names rejected for ID map'); }
+catch (InvalidArgumentException $exception) { manifestCheck(true,'ambiguous display names rejected for ID map'); }
+
 $tampered=json_decode($encoded,true,32,JSON_THROW_ON_ERROR);
 $tampered['recordings'][0]['verification']['language']='fr';
 try { $manifest->parse(ConfigurationCapture::encode($tampered),$captureJson); manifestCheck(false,'integrity tampering rejected'); }

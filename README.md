@@ -1,4 +1,4 @@
-# Orchestrator 0.1.28
+# Orchestrator 0.1.29
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -56,6 +56,8 @@ The dedicated `recordings` profile captures only Framework version, pending Appl
 
 `fwconsole orchestrator plan-recording-registration <archive.zip>` plans native registration of the selected recordings in a validated archive. It binds a sealed review plan to the archive, source definitions, checksummed audio references, trusted sounds root and current local recordings capture. Names are matched by `displayname`; duplicate identities and conflicting target definitions are blocked, matching definitions are reported, and every required audio reference must be locally present with checksums matching the verified archive/manifest. Any source recording with `fcode=1` is blocked because its feature code requires local authorization. `fwconsole orchestrator apply-recording-registration <archive.zip> <plan.json> --approve=<plan-hash>` requires explicit approval and fresh target evidence, then calls only the native `Recordings::addRecording($name,$description,$files,0,'',$fcode_lang)` API. The `files` value stays ampersand-separated; FreePBX allocates IDs, returned as a logical-name-to-ID mapping. The adapter never uses `addRecordingWithId()`, `updateRecording()` or direct SQL. The native method may mark Apply Config pending, but Orchestrator does not reload automatically. Contracts use a mocked API and synthetic audio; no live recording creation was performed.
 
+Recording ID portability is deliberately separate from logical comparison. `recordings` remains metadata-only and excludes local `id` and `fcode_pass`; the dedicated `recording_ids` capture allows only `id` and `displayname`. `capture-media` binds that explicit mapping and its source-capture hash into an optional manifest field and retains the allowlisted ID capture in the envelope. Older manifests and archives without ID data remain valid. `fwconsole orchestrator map-recording-ids <archive.zip>` reads the archive and fresh local recordings/ID captures, then reports source-ID to target-ID mappings only where display-name identity, complete logical definitions, and archived-versus-local audio checksums agree. Missing or conflicting references are reported; it does not modify recordings or dependent IVRs, Announcements, Ring Groups, Queues, or other configuration.
+
 1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
 3. Compare captures, then prepare a review-only reconciliation plan. Orchestrator identifies candidates, preserves target-only resources, models dependencies and can apply explicit trunk role mappings. The typed plan and target-bound read-only pre-flight are available for download.
@@ -78,6 +80,7 @@ fwconsole orchestrator plan-media-import selected-recordings.zip
 fwconsole orchestrator apply-media-import selected-recordings.zip reviewed-plan.json --approve=<plan-sha256>
 fwconsole orchestrator plan-recording-registration selected-recordings.zip
 fwconsole orchestrator apply-recording-registration selected-recordings.zip registration-plan.json --approve=<plan-sha256>
+fwconsole orchestrator map-recording-ids selected-recordings.zip
 fwconsole orchestrator collect --profile=extensions
 fwconsole orchestrator manifest --profile=routing
 fwconsole orchestrator import captured.json > normalised.json
@@ -119,6 +122,8 @@ php tests/recording_media_archive_inspector_contract.php
 php tests/recording_media_import_planner_contract.php
 php tests/recording_media_import_executor_contract.php
 php tests/recording_registration_contract.php
+php tests/recording_media_manifest_contract.php
+php tests/recording_media_id_mapping_contract.php
 php tests/capture_cli_contract.php
 python3 tests/registry_contract.py
 python3 tests/test_command_wrapper.py

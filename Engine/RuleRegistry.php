@@ -28,7 +28,8 @@ final class RuleRegistry
         'timeconditions'=>['displayname','time','truegoto','falsegoto','deptname','generate_hint','invert_hint','priority','timezone','mode','calendar_id','calendar_group_id'],
         'timegroups_details'=>['timegroupid','description'],
         'timegroups_groups'=>['timegroupid','time'],
-        'recordings'=>['displayname','filename','description','fcode','fcode_lang'],
+        'recordings'=>['id','displayname','filename','description','fcode','fcode_lang'],
+        'recording_ids'=>['id','displayname'],
     ];
     private const JOINS = [
         'outbound_route_sequence.route_id=outbound_routes.route_id',

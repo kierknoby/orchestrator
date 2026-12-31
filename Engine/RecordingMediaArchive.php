@@ -43,7 +43,11 @@ final class RecordingMediaArchive
         $capture=(new ConfigurationCapture(new CommandCompiler()))->parse($captureInput);
         if ($capture['profile']!=='recordings') { throw new \InvalidArgumentException('A recordings-profile media envelope is required.'); }
         $manifestInput=json_encode($decoded->media_manifest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
-        $manifest=(new RecordingMediaManifest())->parse($manifestInput,ConfigurationCapture::encode($capture));
+        $idCaptureInput=null;
+        if (isset($decoded->recording_id_capture)) {
+            $idCaptureInput=json_encode($decoded->recording_id_capture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+        }
+        $manifest=(new RecordingMediaManifest())->parse($manifestInput,ConfigurationCapture::encode($capture),$idCaptureInput);
         $root=$this->trustedRoot($soundsDirectory);
         $recordings=[];
         foreach ($manifest['recordings'] as $entry) { $recordings[$entry['displayname']]=$entry['verification']; }
@@ -83,7 +87,7 @@ final class RecordingMediaArchive
         if (!$files || count($files)>self::MAX_FILES-2) { throw new \InvalidArgumentException('No selected custom audio variants are available to export.'); }
         ksort($files,SORT_STRING);
         $index=['schema'=>1,'archive_type'=>'orchestrator-custom-recording-media','indexed_files'=>[]];
-        $envelopeBytes=$this->canonicalEnvelope($capture,$manifestInput);
+        $envelopeBytes=$this->canonicalEnvelope($capture,$manifestInput,$idCaptureInput);
         $index['indexed_files'][]=['path'=>'capture-media.json','sha256'=>hash('sha256',$envelopeBytes),'size_bytes'=>strlen($envelopeBytes)];
         foreach ($files as $name=>$file) {
             $index['indexed_files'][]=['path'=>$name,'sha256'=>$file['sha256'],'size_bytes'=>$file['size_bytes'],
@@ -128,9 +132,10 @@ final class RecordingMediaArchive
         return ['path'=>$outputPath,'files'=>count($entries)+count($files),'audio_bytes'=>$totalBytes];
     }
 
-    private function canonicalEnvelope(array $capture,string $manifestInput): string
+    private function canonicalEnvelope(array $capture,string $manifestInput,?string $idCaptureInput=null): string
     {
         $envelope=['schema'=>1,'configuration_capture'=>$capture,'media_manifest'=>json_decode($manifestInput,true,32,JSON_THROW_ON_ERROR)];
+        if ($idCaptureInput!==null) { $envelope['recording_id_capture']=json_decode($idCaptureInput,true,16,JSON_THROW_ON_ERROR); }
         $bytes=json_encode($envelope,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)."\n";
         if (strlen($bytes)>self::MAX_ENVELOPE_BYTES) { throw new \InvalidArgumentException('Validated capture-media envelope exceeds archive limits.'); }
         return $bytes;
