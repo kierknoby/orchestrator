@@ -20,6 +20,7 @@ final class ConfigurationValidator
         $identities=[
             'extensions'=>[0],'devices'=>[0],'inbound_routes'=>[0,1],
             'outbound_routes'=>[0],'route_sequence'=>[0],'trunks'=>[0],'trunk_sequences'=>[0,1],
+            'ringgroups'=>[0],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -34,6 +35,9 @@ final class ConfigurationValidator
                 $seen[$key]=$row;
             }
             $indexes[$name]=$seen;
+        }
+        foreach ($sections['ringgroups']??[] as $row) {
+            $add('ringgroups','local_recording_destination_references_require_review',$row,'review');
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {
             $add('pending_reload','pending_or_unknown_apply_config',$sections['pending_reload'],'block');

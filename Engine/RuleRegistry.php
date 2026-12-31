@@ -20,6 +20,7 @@ final class RuleRegistry
         'outbound_route_patterns'=>['route_id','match_pattern_prefix','match_pattern_pass','match_cid','prepend_digits'],
         'trunks'=>['trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'],
         'outbound_route_trunks'=>['route_id','trunk_id','seq'],
+        'ringgroups'=>['grpnum','description','strategy','grptime','grppre','grplist','annmsg_id','postdest','alertinfo','remotealert_id','needsconf','toolate_id','ringing','cwignore','cfignore','cpickup','recording','progress','elsewhere','rvolume'],
     ];
     private const JOINS = [
         'outbound_route_sequence.route_id=outbound_routes.route_id',

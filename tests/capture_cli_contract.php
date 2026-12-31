@@ -97,6 +97,18 @@ namespace {
         [$status,$output]=invokeCommand('capture','unregistered');
         assertContract($status===1 && strpos($output,'Unknown capture profile.')!==false,'capture rejects unregistered profile cleanly');
 
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/ringgroups.json');
+        [$status,$output]=invokeCommand('capture','ringgroups');
+        $ringCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $ringCapture['profile']==='ringgroups'
+            && count($ringCapture['sections']['ringgroups'])===2,'CLI capture supports dedicated ringgroups profile');
+        $compiler=new \FreePBX\modules\Orchestrator\Engine\CommandCompiler();
+        $ringCommand=$compiler->describe('ringgroups')['command'];
+        assertContract(strpos($ringCommand,'`ringgroups`.`grpnum`')!==false
+            && strpos($ringCommand,'`ringgroups`.`rvolume`')!==false
+            && strpos($ringCommand,'`ringgroups`.`password`')===false,'ringgroups CLI command contains allowlisted columns only');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
+
         [$status,$output]=invokeCommand('collect','all');
         assertContract($status===0 && strpos($output,'ORCHESTRATOR_PAYLOAD_V2')!==false,'collect still emits portable inspection script');
 
@@ -203,7 +215,7 @@ namespace {
         $tampered=$payload."\necho 'untrusted';\n";
         assertContract(hash_equals($manifest['payload_sha256'],hash('sha256',$payload."\n"))
             && !hash_equals($manifest['payload_sha256'],hash('sha256',$tampered)),'modified payload cannot match compiled checksum');
-        echo "19 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
+        echo "21 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
     } finally {
         putenv('PATH='.$originalPath);
         putenv('ORCHESTRATOR_FAKE_CAPTURE');

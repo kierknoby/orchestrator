@@ -1,4 +1,4 @@
-# Orchestrator 0.1.11
+# Orchestrator 0.1.12
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -26,7 +26,9 @@ For a broader reconciliation result, `fwconsole orchestrator reconcile <referenc
 
 The Reconcile stage in the workbench presents a selector after preparing an eligible full plan. Choosing an extension submits the original captures through the existing CSRF-protected form; the server rebuilds the plan and validates the selected pair again before rendering a separate isolated-plan download. Deferred operations are listed, original target guards are retained, and the UI provides `fwconsole orchestrator preflight-create` instructions. Full reconciliation remains available by preparing the full plan again. Both forms remain review-only and corrective writes stay disabled.
 
-1. Select a profile: identity, extensions, routing or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
+The dedicated `ringgroups` profile captures only Framework version, pending Apply Config state and the allowlisted FreePBX 17 `ringgroups` columns (`grpnum`, `description`, `strategy`, `grptime`, `grppre`, `grplist`, `annmsg_id`, `postdest`, `alertinfo`, `remotealert_id`, `needsconf`, `toolate_id`, `ringing`, `cwignore`, `cfignore`, `cpickup`, `recording`, `progress`, `elsewhere`, `rvolume`). Ring group identity is `grpnum`; the member-list value is compared exactly, so its stored member order is preserved and differences remain visible. Recording IDs and destinations are local references and receive a review warning. Differences are explicitly marked unsupported and block reconciliation; the section is read-only and no writes are enabled. Existing profiles keep their original capture scopes.
+
+1. Select a profile: identity, extensions, routing, ringgroups or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
 3. Compare captures, then prepare a review-only reconciliation plan. Orchestrator identifies candidates, preserves target-only resources, models dependencies and can apply explicit trunk role mappings. The typed plan and target-bound read-only pre-flight are available for download.
 4. Verify the target is unchanged by running the plan's pre-flight on the target, then verify the proposed outcome after any separately reviewed changes. Changes to captured fields, profile, host or expected hash invalidate the plan. A pre-flight does not authorize a write.

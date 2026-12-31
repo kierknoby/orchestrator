@@ -17,7 +17,7 @@ class Orchestrator extends Command
             ->addArgument('action',InputArgument::REQUIRED,'capture | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
             ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
-            ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing or all','all')
+            ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing, ringgroups or all','all')
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file')
             ->addOption('extension',null,InputOption::VALUE_REQUIRED,'Isolate one missing fixed PJSIP extension and its required device (reconcile only)');
     }

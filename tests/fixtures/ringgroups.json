@@ -1,0 +1,25 @@
+{
+  "schema": 2,
+  "platform": "freepbx-config",
+  "profile": "ringgroups",
+  "source": "synthetic-ringgroups-reference",
+  "captured_at": "2026-01-01T12:00:00Z",
+  "database_family": "MariaDB",
+  "sections": {
+    "framework": [
+      ["17.0.1"]
+    ],
+    "pending_reload": [
+      ["false"]
+    ],
+    "ringgroups": [
+      ["600", "Main Ring", "ringall", "20", "", "100-200", "0", "app-blackhole,hangup,1", "", "0", "0", "0", "0", "disabled", "disabled", "disabled", "no", "no", "0", "0"],
+      ["700", "After Hours", "hunt", "15", "*", "300-400", "12", "from-did-direct,100,1", "", "1", "0", "3", "1", "enabled", "disabled", "enabled", "force", "no", "0", "2"]
+    ]
+  },
+  "hashes": {
+    "framework": "dcbd6799ad1ee69582027b43f6bdf5526728b95f47a4d13e95ead3cbfe919ca3",
+    "pending_reload": "80ce3eefb8236c751a799284c7d4912d0e2a8f4cfc4744f36435fe6f2e8ae1b2",
+    "ringgroups": "2ad1ce027e1e0288411ecef13a275656aedb0189c06c317db64ad4f9263e605b"
+  }
+}

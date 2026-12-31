@@ -17,6 +17,7 @@ COLUMNS={
  'outbound_route_sequence':{'route_id','seq'},
  'outbound_route_patterns':{'route_id','match_pattern_prefix','match_pattern_pass','match_cid','prepend_digits'},
  'outbound_route_trunks':{'route_id','trunk_id','seq'},
+ 'ringgroups':{'grpnum','description','strategy','grptime','grppre','grplist','annmsg_id','postdest','alertinfo','remotealert_id','needsconf','toolate_id','ringing','cwignore','cfignore','cpickup','recording','progress','elsewhere','rvolume'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -34,6 +35,7 @@ class RegistryContract(unittest.TestCase):
             self.assertEqual(len(names),len(set(names)))
             self.assertTrue(set(names).issubset(RULES['sections']))
         self.assertEqual(set(RULES['profiles']['extensions']),{'framework','pending_reload','extensions','devices'})
+        self.assertEqual(set(RULES['profiles']['ringgroups']),{'framework','pending_reload','ringgroups'})
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())

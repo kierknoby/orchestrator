@@ -22,12 +22,13 @@ final class ReconciliationPlanner
     public function build(array $reference,array $rawTarget,array $comparison,array $issues,array $policy): array
     {
         $target=$policy['target'];
-        $candidates=[]; $preserved=[];
+        $candidates=[]; $preserved=[]; $dependencyIssues=[];
         $blocked=($comparison['status']==='incomplete_scope');
         foreach ($issues as $issue) { if ($issue['severity']==='block') { $blocked=true; } }
         $identity=[
             'trunks'=>[0],'extensions'=>[0],'devices'=>[0],'outbound_routes'=>[0],
             'dial_patterns'=>[0,1,2,3,4],'trunk_sequences'=>[0,1],'route_sequence'=>[0],'inbound_routes'=>[0,1],
+            'ringgroups'=>[0],
         ];
         foreach ($identity as $section=>$keyColumns) {
             if (!isset($reference['sections'][$section],$target['sections'][$section])) { continue; }
@@ -52,11 +53,20 @@ final class ReconciliationPlanner
                     $reason='Preserve route order, caller restrictions, emergency routing and trunk roles; explicit engineer approval required.';
                 }
                 if (count($candidates)>=2500) { throw new \RuntimeException('Reconciliation exceeds 2500 actions; narrow the inspection profile.'); }
-                $candidates[]=[
+                $candidate=[
                     'id'=>hash('sha256',ConfigurationCapture::encode([$section,$key,$actual,$desired])),
                     'resource'=>$section,'operation'=>$operation,'identity'=>json_decode($key,true),
                     'expected_target'=>$actual,'desired'=>$desired,'state'=>'not_executable','reason'=>$reason,'depends_on'=>[],
                 ];
+                if ($section==='ringgroups') {
+                    $blocked=true;
+                    $candidate['state']='unsupported_review_only';
+                    $candidate['reason']='Ring group differences cannot be reconciled automatically; member order, local recording IDs and destinations require target-specific review.';
+                    $dependencyIssues[]=['section'=>'ringgroups','code'=>'unsupported_reconciliation_difference',
+                        'severity'=>'block','record'=>$desired,
+                        'message'=>'Ring group differences are compared but cannot be reconciled automatically; member order, local recording IDs and destinations require target-specific review.'];
+                }
+                $candidates[]=$candidate;
             }
             foreach ($right as $key=>$actual) {
                 if (!isset($left[$key])) { $preserved[]=['resource'=>$section,'identity'=>json_decode($key,true),'state'=>'preserve_target_only']; }
@@ -71,7 +81,6 @@ final class ReconciliationPlanner
         foreach ($rawTarget['sections']['extensions']??[] as $extension) {
             $targetExtensions[ConfigurationCapture::encode([$extension[0]])]=true;
         }
-        $dependencyIssues=[];
         foreach ($candidates as &$candidate) {
             $row=$candidate['desired']; $resource=$candidate['resource'];
             $requirements=[];

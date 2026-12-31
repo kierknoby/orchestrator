@@ -107,6 +107,8 @@ try {
         && strpos($html,'Manual JSON and advanced reference options')!==false
         && strpos($html,'<details class="orchestrator-advanced"><summary>Technical details: alternative local CLI capture')!==false,
         'GUI capture is primary, reference import is obvious, and advanced options are secondary');
+    contractCheck(strpos($html,'<option value="ringgroups"')!==false && strpos($html,'Ring groups</option>')!==false,
+        'workbench exposes dedicated ringgroups capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -133,6 +135,17 @@ try {
     $html=$makeRequest('POST',$post('validate_reference',$csrf,$reference));
     contractCheck(strpos($html,'no known issues in collected sections')!==false,'valid synthetic capture imports through actual view and engine');
     contractCheck(strpos($html,'Download validated capture (.json)')!==false,'validated capture export is rendered');
+    $ringgroups=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
+    $html=$makeRequest('POST',$post('validate_reference',$csrf,$ringgroups));
+    contractCheck(strpos($html,'local_recording_destination_references_require_review')!==false,
+        'GUI reference import validation flags ringgroup local references');
+    $ringgroupExportPost=$post('export_reference',$csrf,$ringgroups);
+    $ringgroupExportPost['collector_profile']='ringgroups';
+    $html=$makeRequest('POST',$ringgroupExportPost);
+    $exportedHtml=html_entity_decode($html,ENT_QUOTES|ENT_HTML5,'UTF-8');
+    contractCheck(strpos($exportedHtml,'Download validated capture (.json)')!==false
+        && strpos($exportedHtml,'"profile":"ringgroups"')!==false,
+        'GUI imports and exports ringgroups references using the dedicated profile');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

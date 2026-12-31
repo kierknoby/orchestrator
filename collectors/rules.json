@@ -36,6 +36,11 @@
       "trunks",
       "trunk_sequences",
       "module_inventory"
+    ],
+    "ringgroups": [
+      "framework",
+      "pending_reload",
+      "ringgroups"
     ]
   },
   "sections": {
@@ -177,6 +182,32 @@
         "module": "modules.modulename",
         "version": "modules.version",
         "enabled": "modules.enabled"
+      },
+      "maximum": 5000
+    },
+    "ringgroups": {
+      "table": "ringgroups",
+      "fields": {
+        "number": "ringgroups.grpnum",
+        "description": "ringgroups.description",
+        "strategy": "ringgroups.strategy",
+        "ring_time": "ringgroups.grptime",
+        "prefix": "ringgroups.grppre",
+        "members": "ringgroups.grplist",
+        "announcement_id": "ringgroups.annmsg_id",
+        "post_destination": "ringgroups.postdest",
+        "alert_info": "ringgroups.alertinfo",
+        "remote_alert_id": "ringgroups.remotealert_id",
+        "needs_confirmation": "ringgroups.needsconf",
+        "too_late_id": "ringgroups.toolate_id",
+        "ringing": "ringgroups.ringing",
+        "call_waiting_ignore": "ringgroups.cwignore",
+        "call_forward_ignore": "ringgroups.cfignore",
+        "call_pickup": "ringgroups.cpickup",
+        "recording_id": "ringgroups.recording",
+        "progress": "ringgroups.progress",
+        "elsewhere": "ringgroups.elsewhere",
+        "volume": "ringgroups.rvolume"
       },
       "maximum": 5000
     }

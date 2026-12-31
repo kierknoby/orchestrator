@@ -12,6 +12,7 @@ $engine=new OrchestrationEngine();
 $ref=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
 $target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
 $extensionFile=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
+$ringgroupsFile=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -122,6 +123,42 @@ rejects(static function()use($cycle){OperationGraph::order($cycle);},'dependency
 check(strpos($plan['preflight']['command'],'demo-target')!==false,'pre-flight binds target identity');
 check($plan['preflight']['sha256']===hash('sha256',$plan['preflight']['command']),'exact command checksum');
 check($engine->import(ConfigurationCapture::encode($original))===$original,'portable capture roundtrip');
+$ringgroups=$engine->import($ringgroupsFile);
+check($ringgroups['profile']==='ringgroups' && count($ringgroups['sections']['ringgroups'])===2,
+    'dedicated ringgroups profile imports independently');
+check(array_keys($ringgroups['sections'])===$engine->profiles()['ringgroups'],
+    'ringgroups profile has exact declared scope');
+$ringValidation=$engine->validate($ringgroupsFile);
+check($ringValidation['status']==='review_required' && $ringValidation['issues'][0]['code']==='local_recording_destination_references_require_review',
+    'ringgroup recording and destination references require local review');
+$ringChanged=$ringgroups;
+$ringChanged['sections']['ringgroups'][0][5]='200-100';
+$ringChanged['sections']['ringgroups']=array_reverse($ringChanged['sections']['ringgroups']);
+$ringChanged=signFixture($ringChanged);
+$ringCompare=$engine->compare($ringgroupsFile,ConfigurationCapture::encode($ringChanged));
+check(isset($ringCompare['sections']['ringgroups']) && !$ringCompare['sections']['ringgroups']['matches']
+    && $ringCompare['sections']['ringgroups']['missing'][0][5]==='100-200',
+    'ringgroup member order is compared as captured data');
+$ringDuplicate=$ringgroups;
+$ringDuplicate['sections']['ringgroups'][]=$ringDuplicate['sections']['ringgroups'][0];
+$ringDuplicate=signFixture($ringDuplicate);
+$ringDuplicateValidation=$engine->validate(ConfigurationCapture::encode($ringDuplicate));
+$ringDuplicateBlocked=false;
+foreach ($ringDuplicateValidation['issues'] as $issue) {
+    if ($issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $ringDuplicateBlocked=true; }
+}
+check($ringDuplicateBlocked,'duplicate ringgroup numbers are flagged as ambiguous');
+$ringReference=$ringgroups;
+$ringReference['sections']['ringgroups'][]=['800','Synthetic Ring','ringall','20','','600-100','0','app-blackhole,hangup,1','','0','0','0','0','disabled','disabled','disabled','no','no','0','0'];
+$ringReference=signFixture($ringReference);
+$ringPlan=$engine->plan(ConfigurationCapture::encode($ringReference),$ringgroupsFile);
+$ringUnsupported=false;
+foreach ($ringPlan['projection_issues'] as $issue) {
+    if (($issue['code']??null)==='unsupported_reconciliation_difference') { $ringUnsupported=true; }
+}
+check($ringPlan['status']==='blocked_review_required' && $ringUnsupported
+    && $ringPlan['candidates'][0]['state']==='unsupported_review_only',
+    'ringgroup reconciliation differences are explicitly blocked and marked unsupported');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');
