@@ -60,6 +60,18 @@ final class RecordingMediaComparison
             'corrective_operations'=>false,'deletion_proposed'=>false];
     }
 
+    /** Validate and normalize one result emitted by RecordingMediaVerifier. */
+    public function validateVerificationResult(array $result): array
+    {
+        $validated=$this->validate($result,'media');
+        $references=[];
+        foreach ($validated['references'] as $reference=>$formats) {
+            $references[]=['reference'=>$reference,'status'=>$this->summaryStatus($formats),'formats'=>$formats];
+        }
+        return ['language'=>$result['language'],'references'=>$references,
+            'candidate_file_count'=>$result['candidate_file_count'],'hashed_bytes'=>$result['hashed_bytes']];
+    }
+
     private function validate(array $result,string $side): array
     {
         if (array_diff(array_keys($result),['language','references','candidate_file_count','hashed_bytes'])
@@ -107,8 +119,11 @@ final class RecordingMediaComparison
                     throw new \InvalidArgumentException('Invalid '.$side.' media size.');
                 }
                 if ($variant['status']==='available') { $availableBytes+=$variant['size_bytes']; }
-                $formats[$format]=['status'=>$variant['status'],'size_bytes'=>$variant['size_bytes']??null,
-                    'sha256'=>$variant['sha256']??null];
+                $normalizedVariant=['status'=>$variant['status']];
+                if (isset($variant['size_bytes'])) { $normalizedVariant['size_bytes']=$variant['size_bytes']; }
+                if (isset($variant['sha256'])) { $normalizedVariant['sha256']=$variant['sha256']; }
+                if (isset($variant['reason'])) { $normalizedVariant['reason']=$variant['reason']; }
+                $formats[$format]=$normalizedVariant;
             }
             $currentFormatSet=array_keys($formats);
             sort($currentFormatSet,SORT_STRING);
