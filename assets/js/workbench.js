@@ -40,14 +40,14 @@
             }
         };
         [referenceCapture,targetCapture].forEach(field => field.addEventListener('input',updateCaptureStatus));
-        root.querySelectorAll('input[type=file][data-target]').forEach(input => input.addEventListener('change', () => setTimeout(updateCaptureStatus,0)));
         updateCaptureStatus();
     }
     const load = async (file, target) => {
         const generation = (generations.get(target) || 0) + 1;
         generations.set(target, generation);
+        const kind = target?.dataset.kind || 'configuration capture';
         if (!file || file.size > maxBytes) {
-            status.textContent = 'Select one JSON configuration capture no larger than 2 MB.';
+            status.textContent = `Select one JSON ${kind} no larger than 2 MB.`;
             return;
         }
         try {
@@ -55,14 +55,37 @@
             JSON.parse(text); // PHP remains authoritative.
             if (generations.get(target) !== generation) return;
             target.value = text;
-            status.textContent = 'Configuration capture loaded. Select Validate or Reconcile.';
+            status.textContent = `${kind[0].toUpperCase()}${kind.slice(1)} loaded. Continue with the appropriate workbench action.`;
             updateCaptureStatus();
         } catch (_err) {
-            if (generations.get(target) === generation) status.textContent = 'Invalid JSON. Configuration capture not loaded.';
+            if (generations.get(target) === generation) status.textContent = `Invalid JSON. ${kind[0].toUpperCase()}${kind.slice(1)} not loaded.`;
         }
     };
     root.querySelectorAll('input[type=file][data-target]').forEach(input => {
-        input.addEventListener('change', () => load(input.files[0], byId(input.dataset.target)));
+        input.addEventListener('change', () => {
+            const target = byId(input.dataset.target);
+            if (input.dataset.kind && target) target.dataset.kind = input.dataset.kind;
+            return load(input.files[0], target);
+        });
+    });
+    root.querySelectorAll('input[type=file][data-target="orchestrator-media-reference"]').forEach(input => {
+        input.addEventListener('change', () => {
+            const target = byId(input.dataset.target);
+            const file = input.files[0];
+            if (!file || file.size > maxBytes) return;
+            return file.text().then(text => {
+                const envelope = JSON.parse(text);
+                if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)
+                    || !envelope.configuration_capture) return;
+                const capture = byId('orchestrator-reference');
+                if (capture && !capture.value.trim()) {
+                    capture.value = JSON.stringify(envelope.configuration_capture,null,2);
+                    const selectedProfile=byId('orchestrator-profile');
+                    if (selectedProfile) selectedProfile.value='recordings';
+                    updateCaptureStatus();
+                }
+            }).catch(() => {});
+        });
     });
     root.querySelectorAll('.orchestrator-drop').forEach(target => {
         target.addEventListener('input', () => generations.set(target, (generations.get(target) || 0) + 1));
@@ -70,7 +93,7 @@
         target.addEventListener('drop', event => {
             event.preventDefault();
             if (event.dataTransfer.files.length !== 1) {
-                status.textContent = 'Drop one configuration capture file at a time.';
+                status.textContent = 'Drop one JSON file at a time.';
                 return;
             }
             return load(event.dataTransfer.files[0], target);

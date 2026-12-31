@@ -2,9 +2,12 @@
 declare(strict_types=1);
 
 require __DIR__.'/../Engine/OrchestrationEngine.php';
+require_once __DIR__.'/../Engine/RecordingMediaCaptureWorkflow.php';
+require_once __DIR__.'/../Engine/RecordingMediaManifest.php';
 
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
+use FreePBX\modules\Orchestrator\Engine\RecordingMediaCaptureWorkflow;
 
 final class WorkbenchCaptureTestEngine
 {
@@ -63,6 +66,14 @@ function runWorkbenchWorker(string $requestPath):void
     $engine=isset($request['capture_json'])
         ?new WorkbenchCaptureTestEngine($request['capture_json'],($request['capture_failure']??false)===true)
         :new OrchestrationEngine();
+    if (isset($request['astvarlibdir'])) {
+        $config=new class($request['astvarlibdir']) {
+            private $directory;
+            public function __construct(string $directory) { $this->directory=$directory; }
+            public function get(string $key) { return $key==='ASTVARLIBDIR'?$this->directory:null; }
+        };
+        $GLOBALS['freepbx']=(object)['Config'=>$config];
+    }
     $_SERVER['REQUEST_METHOD']=$request['method'];
     $_POST=$request['post'];
     ob_start();
@@ -82,6 +93,7 @@ try {
     $reference=(string)file_get_contents(__DIR__.'/fixtures/reference.json');
     $target=(string)file_get_contents(__DIR__.'/fixtures/target.json');
     $extensionReference=(string)file_get_contents(__DIR__.'/fixtures/extensions-only.json');
+    $recordings=(string)file_get_contents(__DIR__.'/fixtures/recordings.json');
     $csrf=str_repeat('c',64);
     $sessionId='wbcontract'.bin2hex(random_bytes(8));
     $makeRequest=static function(string $method,array $post,array $extras=[])use($temporaryDirectory,$csrf,$sessionId):string {
@@ -93,7 +105,8 @@ try {
     };
     $post=static function(string $action,string $token,string $reference='',string $target='',string $extensionSelection='') {
         return ['orchestrator_token'=>$token,'collector_profile'=>'all','reference'=>$reference,'target'=>$target,
-            'preflightInput'=>'','planInput'=>'','trunk_mapping'=>'','extensionSelection'=>$extensionSelection,'orchestrator_action'=>$action];
+            'preflightInput'=>'','planInput'=>'','trunk_mapping'=>'','extensionSelection'=>$extensionSelection,
+            'mediaReference'=>'','mediaTarget'=>'','orchestrator_action'=>$action];
     };
 
     $html=$makeRequest('GET',[]);
@@ -119,6 +132,8 @@ try {
         'workbench exposes dedicated Time Conditions capture and export profile');
     contractCheck(strpos($html,'<option value="recordings"')!==false && strpos($html,'Recordings</option>')!==false,
         'workbench exposes dedicated recordings capture and export profile');
+    contractCheck(strpos($html,'Media Capture')!==false && strpos($html,'Validate and compare media manifests')!==false,
+        'workbench exposes a separate media capture and comparison stage');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -241,6 +256,74 @@ try {
     contractCheck(strpos($html,'recordings')!==false && strpos($html,'Review required')!==false,
         'GUI compares recordings metadata and ordered references through the shared engine');
 
+    $mediaReferenceRoot=$temporaryDirectory.'/reference-varlib';
+    $mediaTargetRoot=$temporaryDirectory.'/target-varlib';
+    foreach ([$mediaReferenceRoot.'/sounds/en/custom',$mediaReferenceRoot.'/sounds/en_US/custom',
+        $mediaTargetRoot.'/sounds/en/custom',$mediaTargetRoot.'/sounds/en_US/custom'] as $directory) {
+        if (!mkdir($directory,0700,true)) { throw new RuntimeException('Unable to create synthetic sounds tree.'); }
+    }
+    foreach (['after-01'=>'source greeting','after-02'=>'after-hours choice'] as $name=>$bytes) {
+        file_put_contents($mediaReferenceRoot.'/sounds/en/custom/'.$name.'.wav',$bytes);
+    }
+    foreach (['welcome-main'=>'main greeting','welcome-alt'=>'alternate greeting'] as $name=>$bytes) {
+        file_put_contents($mediaReferenceRoot.'/sounds/en_US/custom/'.$name.'.wav',$bytes);
+    }
+    file_put_contents($mediaTargetRoot.'/sounds/en/custom/after-01.wav','changed greeting');
+    if (!symlink($mediaTargetRoot.'/sounds/en/custom/after-01.wav',$mediaTargetRoot.'/sounds/en_US/custom/welcome-main.wav')) {
+        throw new RuntimeException('Unable to create synthetic unsafe media entry.');
+    }
+    file_put_contents($mediaTargetRoot.'/sounds/en_US/custom/welcome-alt.wav','alternate greeting');
+    $targetRecordingsData=json_decode($recordings,true,16,JSON_THROW_ON_ERROR);
+    $targetRecordingsData['sections']['recordings'][]=['Target Extra','custom/extra','Additional target greeting','0','en'];
+    $targetRecordings=ConfigurationCapture::encode(signCapture($targetRecordingsData));
+    file_put_contents($mediaTargetRoot.'/sounds/en/custom/extra.wav','additional target greeting');
+    $referenceEnvelope=(new RecordingMediaCaptureWorkflow())->build($recordings,$mediaReferenceRoot.'/sounds',['en','en_US'],['wav']);
+    $referenceEnvelopeJson=ConfigurationCapture::encode($referenceEnvelope);
+    $captureMediaPost=$post('capture_media_target',$csrf,$recordings,$targetRecordings);
+    $captureMediaPost['media_languages']='en,en_US';
+    $captureMediaPost['media_formats']='wav';
+    $html=$makeRequest('POST',$captureMediaPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($html,'Media capture completed using current web process permissions.')!==false
+        && strpos($html,'Download media envelope')!==false
+        && strpos($html,$mediaTargetRoot)===false,
+        'workbench creates and offers a local media envelope without exposing filesystem paths');
+    preg_match('/<textarea id="orchestrator-media-target-export" hidden readonly>(.*?)<\/textarea>/s',$html,$mediaExportMatch);
+    $targetEnvelopeJson=htmlspecialchars_decode($mediaExportMatch[1]??'',ENT_QUOTES);
+    contractCheck($targetEnvelopeJson!=='' && json_decode($targetEnvelopeJson,true,32,JSON_THROW_ON_ERROR)['schema']===1,
+        'local media download contains a schema-1 bound envelope');
+    $compareMediaPost=$post('compare_media',$csrf,$recordings,$targetRecordings);
+    $compareMediaPost['mediaReference']=$referenceEnvelopeJson;
+    $compareMediaPost['mediaTarget']=$targetEnvelopeJson;
+    $html=$makeRequest('POST',$compareMediaPost);
+    contractCheck(strpos($html,'id="orchestrator-media-results"')!==false
+        && strpos($html,'different')!==false && strpos($html,'missing')!==false && strpos($html,'unverifiable')!==false && strpos($html,'matching')!==false,
+        'workbench validates bound manifests and renders matching, missing, different, and unverifiable media statuses');
+    contractCheck(strpos($html,'Target Extra')!==false && strpos($html,'no deletion proposed.')!==false
+        && strpos($html,'No audio files were transferred, imported, or changed.')!==false,
+        'media comparison preserves target-only media and clearly states no audio modification');
+    $brokenMediaEnvelope=json_decode($targetEnvelopeJson,true,32,JSON_THROW_ON_ERROR);
+    $brokenMediaEnvelope['configuration_capture']['source']='different-source';
+    $brokenMediaPost=$compareMediaPost;
+    $brokenMediaPost['mediaTarget']=ConfigurationCapture::encode($brokenMediaEnvelope);
+    $html=$makeRequest('POST',$brokenMediaPost);
+    contractCheck(strpos($html,'not bound to the associated configuration capture')!==false
+        && strpos($html,'id="orchestrator-media-results"')===false,
+        'workbench rejects an envelope detached from its associated configuration capture');
+    $unsafeMediaData=json_decode($recordings,true,16,JSON_THROW_ON_ERROR);
+    $unsafeMediaData['sections']['recordings'][0][0]='<script>alert(1)</script>';
+    $unsafeMediaCapture=ConfigurationCapture::encode(signCapture($unsafeMediaData));
+    $unsafeMediaEnvelope=(new RecordingMediaCaptureWorkflow())->build($unsafeMediaCapture,$mediaReferenceRoot.'/sounds',['en','en_US'],['wav']);
+    $unsafeMediaPost=$post('compare_media',$csrf,$unsafeMediaCapture,$unsafeMediaCapture);
+    $unsafeMediaPost['mediaReference']=ConfigurationCapture::encode($unsafeMediaEnvelope);
+    $unsafeMediaPost['mediaTarget']=ConfigurationCapture::encode($unsafeMediaEnvelope);
+    $html=$makeRequest('POST',$unsafeMediaPost);
+    contractCheck(strpos($html,'<script>alert(1)</script>')===false && strpos($html,'&lt;script&gt;alert(1)&lt;/script&gt;')!==false,
+        'media comparison escapes imported recording labels and references');
+    $captureMediaPost['orchestrator_token']='invalid-token';
+    $html=$makeRequest('POST',$captureMediaPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($html,'Invalid request token.')!==false && strpos($html,'Download media envelope')===false,
+        'local media capture requires existing authenticated session CSRF validation');
+
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false
         && strpos($html,'<th>Missing</th><th>Unexpected</th>')!==false,'actual view compares synthetic captures through shared engine');
@@ -336,6 +419,7 @@ try {
 
     echo "$checks workbench integration checks passed; no FreePBX or database required.\n";
 } finally {
-    foreach (glob($temporaryDirectory.'/*')?:[] as $path) { if (is_file($path)) { unlink($path); } }
+    $iterator=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($temporaryDirectory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($iterator as $path) { $path->isDir()&&!$path->isLink()?rmdir($path->getPathname()):unlink($path->getPathname()); }
     rmdir($temporaryDirectory);
 }

@@ -295,6 +295,36 @@
     font-size: 20px;
 }
 
+#orchestrator-workbench .orchestrator-media-options {
+    max-width: 420px;
+    margin: 14px 0;
+    padding: 12px 14px;
+    border-left: 4px solid #008577;
+    background: #f5f9fc;
+}
+
+#orchestrator-workbench .orchestrator-media-label {
+    display: inline-block;
+    min-width: 88px;
+    padding: 5px 8px;
+    text-align: center;
+    text-transform: capitalize;
+}
+
+#orchestrator-workbench .orchestrator-media-matching,
+#orchestrator-workbench .orchestrator-media-additional {
+    background-color: #2e7d32;
+}
+
+#orchestrator-workbench .orchestrator-media-missing {
+    background-color: #9a6700;
+}
+
+#orchestrator-workbench .orchestrator-media-different,
+#orchestrator-workbench .orchestrator-media-unverifiable {
+    background-color: #a12622;
+}
+
 #orchestrator-workbench .orchestrator-evidence {
     max-height: 520px;
     overflow: auto;

@@ -72,6 +72,76 @@ final class RecordingMediaComparison
             'candidate_file_count'=>$result['candidate_file_count'],'hashed_bytes'=>$result['hashed_bytes']];
     }
 
+    /** Compare manifest recording identities and their verifier result payloads. */
+    public function compareManifests(array $sourceManifest,array $targetManifest): array
+    {
+        foreach ([$sourceManifest,$targetManifest] as $manifest) {
+            if (($manifest['version']??null)!==RecordingMediaManifest::VERSION || !is_array($manifest['capture']??null)
+                || !is_array($manifest['recordings']??null) || !$manifest['recordings']) {
+                throw new \InvalidArgumentException('Validated media manifests are required.');
+            }
+        }
+        $sourceNames=[]; $targetNames=[];
+        foreach ($sourceManifest['recordings'] as $entry) {
+            if (!is_array($entry) || !is_string($entry['displayname']??null) || $entry['displayname']==='' || isset($sourceNames[$entry['displayname']])) {
+                throw new \InvalidArgumentException('Ambiguous source manifest recording identities.');
+            }
+            $sourceNames[$entry['displayname']]=$entry['verification']??null;
+        }
+        foreach ($targetManifest['recordings'] as $entry) {
+            if (!is_array($entry) || !is_string($entry['displayname']??null) || $entry['displayname']==='' || isset($targetNames[$entry['displayname']])) {
+                throw new \InvalidArgumentException('Ambiguous target manifest recording identities.');
+            }
+            $targetNames[$entry['displayname']]=$entry['verification']??null;
+        }
+        $recordings=[];
+        foreach ($sourceNames as $displayname=>$source) {
+            if (!isset($targetNames[$displayname])) {
+                $variants=[];
+                foreach ($source['references'] as $reference) {
+                    foreach ($reference['formats'] as $format=>$variant) {
+                        $variants[]=['reference'=>$reference['reference'],'format'=>$format,
+                            'status'=>$variant['status']==='available'?'missing':'unverifiable',
+                            'source_status'=>$variant['status'],'target_status'=>'missing'];
+                    }
+                }
+                $recordings[]=['displayname'=>$displayname,'status'=>$this->classifyComparisonRows($variants),'variants'=>$variants];
+                continue;
+            }
+            $result=$this->compare($source,$targetNames[$displayname]);
+            $variants=[];
+            foreach ($result['references'] as $reference) {
+                foreach ($reference['formats'] as $format=>$variant) {
+                    $variants[]=['reference'=>$reference['reference'],'format'=>$format]+$variant;
+                }
+            }
+            $recordings[]=['displayname'=>$displayname,'status'=>$this->classifyComparisonRows($variants),'variants'=>$variants];
+        }
+        $additional=[];
+        foreach ($targetNames as $displayname=>$verification) {
+            if (isset($sourceNames[$displayname])) { continue; }
+            $refs=[];
+            foreach ($verification['references'] as $reference) {
+                foreach ($reference['formats'] as $format=>$variant) {
+                    $refs[]=['reference'=>$reference['reference'],'format'=>$format,
+                        'status'=>$variant['status']==='available'?'additional':'unverifiable','target_status'=>$variant['status']];
+                }
+            }
+            $additional[]=['displayname'=>$displayname,'references'=>$refs,'deletion_proposed'=>false];
+        }
+        return ['status'=>'compared','recordings'=>$recordings,'additional_target_recordings'=>$additional,
+            'corrective_operations'=>false,'deletion_proposed'=>false];
+    }
+
+    private function classifyComparisonRows(array $rows): string
+    {
+        $statuses=array_column($rows,'status');
+        if (in_array('different',$statuses,true)) { return 'different'; }
+        if (in_array('unverifiable',$statuses,true)) { return 'unverifiable'; }
+        if (in_array('missing',$statuses,true)) { return 'missing'; }
+        return 'matching';
+    }
+
     private function validate(array $result,string $side): array
     {
         if (array_diff(array_keys($result),['language','references','candidate_file_count','hashed_bytes'])

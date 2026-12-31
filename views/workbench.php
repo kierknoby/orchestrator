@@ -5,9 +5,17 @@ if (!defined('FREEPBX_IS_AUTH') || !isset($engine)) {
 }
 use FreePBX\modules\Orchestrator\Engine\CommandCompiler;
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
+use FreePBX\modules\Orchestrator\Engine\RecordingMediaCaptureWorkflow;
+use FreePBX\modules\Orchestrator\Engine\RecordingMediaManifest;
+use FreePBX\modules\Orchestrator\Engine\RecordingMediaComparison;
+require_once dirname(__DIR__).'/Engine/OrchestrationEngine.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaCaptureWorkflow.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaManifest.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaComparison.php';
 $escape=static function(string $value):string { return htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); };
 $reference=''; $target=''; $preflightInput=''; $planInput=''; $mapping=''; $extensionSelection='';
 $result=null; $error=''; $export=''; $notice=''; $profile='all'; $captureReady=false;
+$mediaReference=''; $mediaTarget=''; $mediaTargetExport=''; $mediaTargetReady=false; $mediaResult=null;
 if (session_status()!==PHP_SESSION_ACTIVE) { http_response_code(403); exit('Authenticated administration session required.'); }
 if (!isset($_SESSION['orchestrator_csrf'])) { $_SESSION['orchestrator_csrf']=bin2hex(random_bytes(32)); }
 $csrf=$_SESSION['orchestrator_csrf'];
@@ -26,7 +34,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
         $chosen=$_POST['collector_profile']??'all';
         if (!is_string($chosen) || !isset($engine->profiles()[$chosen])) { throw new InvalidArgumentException('Unknown inspection profile.'); }
         $profile=$chosen;
-        foreach (['reference','target','preflightInput','planInput','extensionSelection'] as $field) {
+        foreach (['reference','target','preflightInput','planInput','extensionSelection','mediaReference','mediaTarget'] as $field) {
             $value=$_POST[$field]??'';
             if (!is_string($value) || strlen($value)>CommandCompiler::MAX_BYTES) { throw new InvalidArgumentException('Configuration capture exceeds 2 MB.'); }
             ${$field}=$value;
@@ -40,6 +48,56 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
               $export=$target;
               $notice='';
               $captureReady=true;
+              break;
+            case 'capture_media_target':
+              if (!is_string($_POST['media_languages']??null) || !is_string($_POST['media_formats']??null)) {
+                throw new InvalidArgumentException('Choose valid media language and format selections.');
+              }
+              if (strlen($_POST['media_languages'])>120 || strlen($_POST['media_formats'])>32) {
+                throw new InvalidArgumentException('Media language or format selections exceed their input limits.');
+              }
+              $languages=explode(',',$_POST['media_languages']);
+              $formats=explode(',',$_POST['media_formats']);
+              $freepbx=isset($GLOBALS['freepbx']) && is_object($GLOBALS['freepbx']) && isset($GLOBALS['freepbx']->Config)
+                ?$GLOBALS['freepbx']->Config:null;
+              if (!is_object($freepbx) || !method_exists($freepbx,'get')) { throw new RuntimeException('Local media configuration is unavailable.'); }
+              $astVarLibDir=$freepbx->get('ASTVARLIBDIR');
+              if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
+                throw new RuntimeException('Local media configuration is unavailable.');
+              }
+              $recordingsCapture=$engine->capture('recordings');
+              $workflow=new RecordingMediaCaptureWorkflow();
+              $mediaEnvelope=$workflow->build($recordingsCapture,rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',$languages,$formats);
+              $target=ConfigurationCapture::encode($mediaEnvelope['configuration_capture']);
+              $mediaTargetExport=ConfigurationCapture::encode($mediaEnvelope);
+              $mediaTarget=$mediaTargetExport;
+              $mediaTargetReady=true;
+              $notice='Media capture completed using current web process permissions. Audio files were not transferred or modified.';
+              break;
+            case 'compare_media':
+              $validatedReference=$validateCapture($reference,'Reference');
+              $validatedTarget=$validateCapture($target,'Target');
+              $manifestReader=new RecordingMediaManifest();
+              $sourceEnvelope=json_decode($mediaReference,false,32,JSON_THROW_ON_ERROR);
+              $targetEnvelope=json_decode($mediaTarget,false,32,JSON_THROW_ON_ERROR);
+              if (!($sourceEnvelope instanceof stdClass) || !($targetEnvelope instanceof stdClass)
+                  || !isset($sourceEnvelope->schema,$sourceEnvelope->configuration_capture,$sourceEnvelope->media_manifest)
+                  || !isset($targetEnvelope->schema,$targetEnvelope->configuration_capture,$targetEnvelope->media_manifest)
+                  || $sourceEnvelope->schema!==1 || $targetEnvelope->schema!==1) {
+                throw new InvalidArgumentException('Import a valid reference and target capture-media envelope.');
+              }
+              foreach ([[$sourceEnvelope,$validatedReference,'Reference'],[$targetEnvelope,$validatedTarget,'Target']] as [$envelope,$associatedCapture,$label]) {
+                $embedded=$engine->import(json_encode($envelope->configuration_capture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+                $associated=$engine->import($associatedCapture);
+                if ($embedded['source']!==$associated['source'] || $embedded['captured_at']!==$associated['captured_at']
+                    || $embedded['profile']!=='recordings' || $associated['profile']!=='recordings'
+                    || $embedded['hashes']['recordings']!==$associated['hashes']['recordings']) {
+                  throw new InvalidArgumentException($label.' media envelope is not bound to the associated configuration capture.');
+                }
+              }
+              $sourceManifest=$manifestReader->parse(json_encode($sourceEnvelope->media_manifest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),$validatedReference);
+              $targetManifest=$manifestReader->parse(json_encode($targetEnvelope->media_manifest,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),$validatedTarget);
+              $mediaResult=(new RecordingMediaComparison())->compareManifests($sourceManifest,$targetManifest);
               break;
             case 'validate_reference': $result=$engine->validate($reference); $export=ConfigurationCapture::encode($engine->import($reference)); break;
             case 'validate_target': $result=$engine->validate($target); $export=ConfigurationCapture::encode($engine->import($target)); break;
@@ -70,7 +128,13 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST' && isset($_POST['orchestrator_a
             case 'verify_outcome': $result=$engine->verifyOutcome($planInput,$preflightInput); break;
             default: throw new InvalidArgumentException('Unrecognised action.');
         }
-    } catch (Throwable $e) { $error=$e->getMessage(); }
+    } catch (Throwable $e) {
+      $error=$e->getMessage();
+      if (in_array($_POST['orchestrator_action']??'', ['capture_media_target','compare_media'],true)
+          && (strpos($error,'/')!==false || strpos($error,'\\')!==false)) {
+        $error='Media capture or comparison failed validation. Check the selected manifests and local media configuration.';
+      }
+    }
 }
 $referenceLoaded=false; $targetLoaded=false;
 foreach (['reference'=>$reference,'target'=>$target] as $role=>$value) {
@@ -83,7 +147,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.21 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.22 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -175,6 +239,37 @@ $manifest=$engine->collectManifest($profile);
           <button class="btn btn-default" type="submit" name="orchestrator_action" value="verify">Verify after approved changes</button>
         </div>
       </section>
+      <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-media">
+        <div class="panel-heading"><span class="orchestrator-step">M</span><h2 id="stage-media">Media Capture</h2><p>Verify local recording dependencies and compare bound media manifests.</p></div>
+        <div class="panel-body">
+          <div class="row">
+            <div class="col-md-6">
+              <label for="orchestrator-media-reference">Reference capture-media JSON envelope</label>
+              <textarea class="form-control orchestrator-drop" id="orchestrator-media-reference" name="mediaReference" rows="7" spellcheck="false" placeholder="Import a capture-media envelope"><?= $escape($mediaReference) ?></textarea>
+              <input type="file" accept=".json,application/json" data-target="orchestrator-media-reference" data-kind="media envelope" aria-label="Import reference capture-media envelope">
+              <p class="help-block">Maximum 2 MB. Use the recordings-profile capture in the reference panel; importing this envelope fills it when empty.</p>
+            </div>
+            <div class="col-md-6">
+              <label for="orchestrator-media-target">Target capture-media JSON envelope</label>
+              <textarea class="form-control orchestrator-drop" id="orchestrator-media-target" name="mediaTarget" rows="7" spellcheck="false" placeholder="Capture locally or import a target envelope"><?= $escape($mediaTarget) ?></textarea>
+              <div class="orchestrator-media-options">
+                <label for="orchestrator-media-languages">Languages (comma-separated allowlist)</label>
+                <input class="form-control" id="orchestrator-media-languages" name="media_languages" value="<?= $escape((string)($_POST['media_languages']??'en')) ?>" maxlength="120" autocomplete="off">
+                <label for="orchestrator-media-formats">Formats (comma-separated allowlist)</label>
+                <input class="form-control" id="orchestrator-media-formats" name="media_formats" value="<?= $escape((string)($_POST['media_formats']??'wav')) ?>" maxlength="32" autocomplete="off">
+              </div>
+              <button class="btn btn-primary" type="submit" name="orchestrator_action" value="capture_media_target">Capture local media</button>
+              <?php if ($mediaTargetReady): ?>
+                <textarea id="orchestrator-media-target-export" hidden readonly><?= $escape($mediaTargetExport) ?></textarea>
+                <button class="btn btn-default" type="button" data-download-command="orchestrator-media-target-export" data-filename="orchestrator-capture-media.json">Download media envelope</button>
+              <?php endif; ?>
+              <p class="help-block">Uses only the local FreePBX sounds directory and current web process permissions. Audio is not copied, transferred, imported, or modified.</p>
+            </div>
+          </div>
+          <button class="btn btn-primary" type="submit" name="orchestrator_action" value="compare_media">Validate and compare media manifests</button>
+          <p class="help-block">Both recordings-profile configuration captures and both bound manifests are validated server-side before comparison. This stage does not alter audio or propose corrective operations.</p>
+        </div>
+      </section>
       <section class="panel panel-default orchestrator-stage" aria-labelledby="stage-reconcile">
         <div class="panel-heading"><span class="orchestrator-step">3</span><h2 id="stage-reconcile">Reconcile</h2><p>Prepare a review-only plan. Orchestrator does not apply changes.</p></div>
         <div class="panel-body">
@@ -208,6 +303,26 @@ $manifest=$engine->collectManifest($profile);
     </form>
     <?php if ($notice!==''): ?><div class="alert alert-success" role="status"><?= $escape($notice) ?></div><?php endif; ?>
     <?php if ($error!==''): ?><div class="alert alert-danger" role="alert"><?= $escape($error) ?></div><?php endif; ?>
+    <?php if (is_array($mediaResult)): ?>
+      <section class="panel panel-info orchestrator-result" id="orchestrator-media-results"><div class="panel-heading"><h2>Media dependency comparison</h2></div><div class="panel-body">
+        <p class="alert alert-info">Validated media comparison. No audio files were transferred, imported, or changed.</p>
+        <?php foreach ($mediaResult['recordings'] as $recording): ?>
+          <h3><?= $escape($recording['displayname']) ?> <span class="label orchestrator-media-label orchestrator-media-<?= $escape($recording['status']) ?>"><?= $escape(str_replace('_',' ',$recording['status'])) ?></span></h3>
+          <div class="table-responsive"><table class="table table-striped"><thead><tr><th>Reference</th><th>Format</th><th>Result</th><th>Source</th><th>Target</th></tr></thead><tbody>
+          <?php foreach ($recording['variants'] as $variant): ?>
+            <tr><td><?= $escape($variant['reference']) ?></td><td><?= $escape($variant['format']) ?></td>
+              <td><span class="label orchestrator-media-label orchestrator-media-<?= $escape($variant['status']) ?>"><?= $escape(str_replace('_',' ',$variant['status'])) ?></span></td>
+              <td><?= $escape((string)($variant['source_status']??'available')) ?></td><td><?= $escape((string)($variant['target_status']??'available')) ?></td></tr>
+          <?php endforeach; ?></tbody></table></div>
+        <?php endforeach; ?>
+        <?php if ($mediaResult['additional_target_recordings']): ?><h3>Additional target media</h3>
+          <?php foreach ($mediaResult['additional_target_recordings'] as $extra): ?><p><strong><?= $escape($extra['displayname']) ?></strong> &mdash; target-only; no deletion proposed.</p>
+            <ul><?php foreach ($extra['references'] as $extraReference): ?><li><?= $escape($extraReference['reference']) ?> (<?= $escape($extraReference['format']) ?>):
+              <span class="label orchestrator-media-label orchestrator-media-<?= $escape($extraReference['status']) ?>"><?= $escape(str_replace('_',' ',$extraReference['status'])) ?></span></li><?php endforeach; ?></ul>
+          <?php endforeach; ?>
+        <?php else: ?><p>No additional target recordings.</p><?php endif; ?>
+      </div></section>
+    <?php endif; ?>
     <?php if (is_array($result)): ?>
       <section class="panel panel-info orchestrator-result" id="orchestrator-sections"><div class="panel-heading"><h2>Result</h2></div><div class="panel-body">
       <p class="alert alert-info"><?= $escape(str_replace('_',' ',(string)($result['status']??'complete'))) ?></p>

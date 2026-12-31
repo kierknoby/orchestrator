@@ -18,6 +18,8 @@ const element = (value='') => ({
 const ids = Object.fromEntries(['orchestrator-reference','orchestrator-target','orchestrator-reference-file',
     'orchestrator-target-file','orchestrator-command','orchestrator-copy','orchestrator-copy-status',
     'orchestrator-file-status','orchestrator-download','orchestrator-export','orchestrator-local-capture-command','orchestrator-profile','orchestrator-capture-status','orchestrator-compare'].map(id=>[id,element()]));
+ids['orchestrator-media-reference']=element();
+const mediaFile=element();
 const captureAction=element();
 captureAction.value='capture_target';
 const ref = ids['orchestrator-reference'];
@@ -31,12 +33,13 @@ ids['orchestrator-local-capture-command'].value='fwconsole orchestrator capture 
 ids['orchestrator-local-capture-command'].dataset.commandPrefix='fwconsole orchestrator capture --profile=';
 ids['orchestrator-profile'].value='all';
 refFile.dataset.target='orchestrator-reference'; targetFile.dataset.target='orchestrator-target';
+mediaFile.dataset.target='orchestrator-media-reference'; mediaFile.dataset.kind='media envelope';
 ids['orchestrator-command'].value='candidate command';
 ids['orchestrator-copy'].dataset.copy='orchestrator-command';
 ids['orchestrator-export'].value=fixture('reference');
 let downloaded, blob;
 ids['orchestrator-workbench'] = {
-    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy'],localCopy]; if (selector==='[data-download-command]') return []; if (selector==='.orchestrator-drop') return [ref,target]; if (selector==='button[name="orchestrator_action"][value="capture_target"]') return [captureAction]; return []; }
+    querySelectorAll(selector) { if (selector.includes('input')) return [refFile,targetFile,mediaFile]; if (selector==='[data-copy]') return [ids['orchestrator-copy'],localCopy]; if (selector==='[data-download-command]') return []; if (selector==='.orchestrator-drop') return [ref,target,ids['orchestrator-media-reference']]; if (selector==='button[name="orchestrator_action"][value="capture_target"]') return [captureAction]; return []; }
 };
 const context = { document: {
     getElementById: id=>ids[id],
@@ -71,6 +74,14 @@ const file = text=>({size:Buffer.byteLength(text),text:async()=>text});
     assert.equal(ref.value,fixture('reference'));
     assert.match(ids['orchestrator-file-status'].textContent,/Invalid JSON/);
     console.log('PASS: malformed configuration capture leaves previous input intact');
+    const mediaEnvelope={schema:1,configuration_capture:JSON.parse(fixture('recordings'))};
+    mediaFile.files=[file(JSON.stringify(mediaEnvelope))];
+    await mediaFile.handlers.change();
+    await Promise.resolve();
+    assert.equal(ids['orchestrator-media-reference'].value,JSON.stringify(mediaEnvelope));
+    assert.equal(ref.value,fixture('reference'));
+    assert.equal(ids['orchestrator-profile'].value,'all');
+    console.log('PASS: media envelope import fills its media field without overwriting reference configuration');
     refFile.files=[{size:2097153,text:async()=>{throw new Error('must not read');}}];
     await refFile.handlers.change();
     assert.match(ids['orchestrator-file-status'].textContent,/2 MB/);

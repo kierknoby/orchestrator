@@ -13,24 +13,43 @@ final class RecordingMediaCaptureWorkflow
 {
     public const MAX_LANGUAGES=20;
     public const MAX_FORMATS=5;
+    public const MAX_TOTAL_FILE_CHECKS=4000;
+    public const MAX_TOTAL_HASHED_BYTES=536870912;
 
     public function build(string $captureInput,string $soundsDirectory,array $languages,array $formats): array
     {
         $capture=(new ConfigurationCapture(new CommandCompiler()))->parse($captureInput);
         if ($capture['profile']!=='recordings') { throw new \InvalidArgumentException('Local capture did not produce the recordings profile.'); }
+        if (!$capture['sections']['recordings']) { throw new \InvalidArgumentException('Local recordings capture contains no verifiable recordings.'); }
         foreach ((new ConfigurationValidator())->validate($capture) as $issue) {
             if (($issue['severity']??null)==='block') { throw new \InvalidArgumentException('Recordings capture failed identity or reference validation.'); }
         }
         $languages=$this->validateSelections($languages,self::MAX_LANGUAGES,'language');
         $formats=$this->validateSelections($formats,self::MAX_FORMATS,'format');
-        $verifier=new RecordingMediaVerifier($soundsDirectory,$languages,$formats);
+        $totalChecks=0;
+        foreach ($capture['sections']['recordings'] as $row) {
+            $checks=count(explode('&',$row[1]))*count($formats);
+            if ($checks<1 || $checks>RecordingMediaVerifier::MAX_FILE_CHECKS
+                || $totalChecks+$checks>self::MAX_TOTAL_FILE_CHECKS) {
+                throw new \InvalidArgumentException('Local media capture exceeds its aggregate verification limit.');
+            }
+            $totalChecks+=$checks;
+        }
         $verifications=[];
+        $remainingBytes=self::MAX_TOTAL_HASHED_BYTES;
         foreach ($capture['sections']['recordings'] as $row) {
             if (!in_array($row[4],$languages,true)) { throw new \InvalidArgumentException('A recording language is outside the selected language allowlist.'); }
+            if ($remainingBytes<1) { throw new \InvalidArgumentException('Local media capture exceeds its aggregate byte verification limit.'); }
+            $verifier=new RecordingMediaVerifier($soundsDirectory,$languages,$formats,RecordingMediaVerifier::MAX_FILE_BYTES,$remainingBytes);
             $verifications[]=$verifier->verify($row[1],$row[4]);
+            $remainingBytes-=$verifications[count($verifications)-1]['hashed_bytes'];
         }
         $manifest=(new RecordingMediaManifest())->encode($captureInput,$verifications);
-        return ['schema'=>1,'configuration_capture'=>$capture,'media_manifest'=>json_decode($manifest,true,32,JSON_THROW_ON_ERROR)];
+        $envelope=['schema'=>1,'configuration_capture'=>$capture,'media_manifest'=>json_decode($manifest,true,32,JSON_THROW_ON_ERROR)];
+        if (strlen(ConfigurationCapture::encode($envelope))>CommandCompiler::MAX_BYTES) {
+            throw new \InvalidArgumentException('Capture-media envelope exceeds 2 MB.');
+        }
+        return $envelope;
     }
 
     private function validateSelections(array $values,int $maximum,string $kind): array
