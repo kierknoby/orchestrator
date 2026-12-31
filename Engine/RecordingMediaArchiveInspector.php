@@ -88,7 +88,40 @@ final class RecordingMediaArchiveInspector
             'inventory'=>$verified,'files'=>count($entries),'audio_bytes'=>$totalAudio,'archive_sha256'=>hash('sha256',$bytes)];
     }
 
-    private function parseZip(string $bytes): array
+    /** Return one audio payload only after revalidating the full archive and its expected inventory record. */
+    public function readVerifiedAudio(string $archivePath,string $expectedArchiveHash,array $expectedFile): string
+    {
+        $inspection=$this->inspect($archivePath);
+        if (!is_string($expectedArchiveHash) || !hash_equals($expectedArchiveHash,$inspection['archive_sha256'])
+            || ($expectedFile['type']??null)!=='audio' || !is_string($expectedFile['path']??null)) {
+            throw new \InvalidArgumentException('Archive changed or audio payload is not in the approved inventory.');
+        }
+        $before=@lstat($archivePath); $handle=@fopen($archivePath,'rb');
+        if (!is_array($before) || $handle===false) { throw new \RuntimeException('Media archive cannot be reopened safely.'); }
+        try {
+            $opened=fstat($handle);
+            if (!is_array($opened) || $opened['dev']!==$before['dev'] || $opened['ino']!==$before['ino']) {
+                throw new \InvalidArgumentException('Media archive changed before payload read.');
+            }
+            $bytes=stream_get_contents($handle,self::MAX_ARCHIVE_BYTES+1);
+            $after=fstat($handle);
+            if (!is_string($bytes) || strlen($bytes)!==$before['size'] || !is_array($after)
+                || $after['dev']!==$before['dev'] || $after['ino']!==$before['ino']
+                || !hash_equals($expectedArchiveHash,hash('sha256',$bytes))) {
+                throw new \InvalidArgumentException('Media archive changed during payload read.');
+            }
+        } finally { fclose($handle); }
+        $entries=$this->parseZip($bytes,$expectedFile['path']);
+        $entry=$entries[$expectedFile['path']]??null;
+        if (!is_array($entry) || $entry['size_bytes']!==($expectedFile['size_bytes']??null)
+            || !is_string($expectedFile['sha256']??null) || !hash_equals($expectedFile['sha256'],$entry['sha256'])
+            || !is_string($entry['data']??null)) {
+            throw new \InvalidArgumentException('Approved archive payload failed verification.');
+        }
+        return $entry['data'];
+    }
+
+    private function parseZip(string $bytes,?string $retainPath=null): array
     {
         $length=strlen($bytes); $tailStart=max(0,$length-65557); $tail=substr($bytes,$tailStart);
         $eocdPosition=strrpos($tail,"PK\x05\x06");
@@ -140,7 +173,7 @@ final class RecordingMediaArchiveInspector
             $metadata=in_array($entry['path'],['capture-media.json','archive-index.json'],true);
             $max=$entry['path']==='capture-media.json'?2097152:
                 ($entry['path']==='archive-index.json'?self::MAX_INDEX_BYTES:RecordingMediaArchive::MAX_FILE_BYTES);
-            $entryResult=$this->hashEntry($bytes,$dataOffset,$entry,$metadata,$max);
+            $entryResult=$this->hashEntry($bytes,$dataOffset,$entry,$metadata || $entry['path']===$retainPath,$max);
             $entryResult['metadata']=$entryResult['metadata']??null;
             $result[$entry['path']]=$entryResult;
             $localCursor=$dataEnd;
@@ -181,7 +214,7 @@ final class RecordingMediaArchiveInspector
         if ($actual!==$entry['size'] || !hash_equals(sprintf('%08x',$entry['crc']),$crcValue)) {
             throw new \InvalidArgumentException('ZIP decompressed size or CRC does not match its directory.');
         }
-        return ['sha256'=>$digest,'size_bytes'=>$actual,'metadata'=>$retain?$metadata:null];
+        return ['sha256'=>$digest,'size_bytes'=>$actual,'metadata'=>$retain?$metadata:null,'data'=>$retain?$metadata:null];
     }
 
     private function validateEnvelope(string $input): array

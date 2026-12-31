@@ -2,12 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.25</version>
+  <version>0.1.26</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
+  *0.1.26 Experimental module* Adds a library-only, explicit-plan-hash, create-only media import executor; live CLI execution remains disabled.
   *0.1.25 Experimental module* Adds sealed create-only review planning for portable recording media imports without enabling execution.
   *0.1.24 Experimental module* Adds read-only validation and inventory of bounded portable recording media archives.
   *0.1.23 Experimental module* Adds explicitly authorised, bounded export of selected custom recording media to a checksummed portable ZIP archive.

@@ -24,7 +24,7 @@ final class RecordingMediaImportPlanner
         if (!is_array($rootStat) || ($rootStat['mode']&0170000)!==0040000 || ($rootStat['mode']&0022)!==0) {
             throw new \InvalidArgumentException('Trusted sounds directory must not be group/world writable.');
         }
-        $files=[]; $operations=[]; $destinationKeys=[]; $destinationNames=[];
+        $files=[]; $operations=[]; $destinationKeys=[]; $destinationNames=[]; $rootStat=@lstat($root);
         foreach ($inspection['inventory'] as $entry) {
             if ($entry['type']!=='audio') { continue; }
             if ($entry['size_bytes']<1) { throw new \InvalidArgumentException('Empty archived media cannot be imported.'); }
@@ -65,7 +65,8 @@ final class RecordingMediaImportPlanner
             $files[]=['archive_path'=>$entry['path'],'destination'=>$destination,'displayname'=>$entry['displayname'],
                 'reference'=>$entry['reference'],'language'=>$language,'format'=>$format,'archive_sha256'=>$entry['sha256'],
                 'archive_size_bytes'=>$entry['size_bytes'],'target_status'=>$variant['status'],
-                'target_sha256'=>$variant['sha256']??null,'target_size_bytes'=>$variant['size_bytes']??null,'classification'=>$status];
+                'target_sha256'=>$variant['sha256']??null,'target_size_bytes'=>$variant['size_bytes']??null,
+                'target_reason'=>$variant['reason']??null,'classification'=>$status];
         }
         $plan=['kind'=>'create_only_recording_media_import','status'=>'review_only','execution_enabled'=>false,
             'archive'=>['sha256'=>$inspection['archive_sha256'],'files'=>$inspection['files'],'audio_bytes'=>$inspection['audio_bytes'],
@@ -73,7 +74,7 @@ final class RecordingMediaImportPlanner
                 'embedded_media_manifest_sha256'=>hash('sha256',ConfigurationCapture::encode($inspection['media_manifest']))],
             'target_identity'=>$capture['source'],
             'target_precondition'=>['source'=>$capture['source'],'profile'=>$capture['profile'],'captured_at'=>$capture['captured_at'],
-                'recordings_sha256'=>$capture['hashes']['recordings']],
+                'hashes'=>$capture['hashes'],'recordings_sha256'=>$capture['hashes']['recordings']],
             'trusted_destination'=>['root'=>$root,'policy'=>'create-only; no overwrite; no execution'],
             'files'=>$files,'operations'=>$operations,'conflicting_files'=>array_values(array_map(static function($file){
                 return $file['archive_path'];

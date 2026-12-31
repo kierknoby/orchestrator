@@ -1,4 +1,4 @@
-# Orchestrator 0.1.25
+# Orchestrator 0.1.26
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -51,6 +51,8 @@ The dedicated `recordings` profile captures only Framework version, pending Appl
 `fwconsole orchestrator inspect-media-archive <archive.zip>` validates an exported archive without extracting or installing its audio. It validates the embedded configuration capture, bound media manifest, index, ZIP directory and every payload checksum; it rejects duplicate entries, unsafe paths, symlinks, unindexed content, malformed archives and per-file/aggregate decompressed-size violations. The result is structured JSON containing the normalized capture and manifest plus an inventory of verified files, checksums and sizes. Inspection is read-only and bounded by the export limits.
 
 `fwconsole orchestrator plan-media-import <archive.zip>` first validates the archive, then checks every archived audio path against the trusted local sounds tree resolved from FreePBX configuration, including paths without a corresponding local recordings definition. It emits a sealed, create-only review plan bound to the archive SHA-256, target recordings capture identity/hash and each verified destination-file state. Files are classified as `already_matching`, `eligible_for_creation`, `conflicting` or `unverifiable`. Existing different files are never proposed for overwrite; symlinks, unsafe/ambiguous dependencies and invalid archives are rejected. The plan has no executable commands and `execution_enabled` is always `false`; no audio is written or installed.
+
+`RecordingMediaImportExecutor` is a library-level executor for a separately reviewed plan; it is deliberately not exposed by `fwconsole`. It requires an explicit approval value exactly matching the sealed plan hash, revalidates the archive, target capture and every destination state before writing, then uses exclusive create-only files. Payload checksums are checked before publication and files are hashed again after creation. Existing conflicts are never changed. Results distinguish complete, partial and failed runs; interrupted partial files created by the current attempt are removed only after verifying ownership, and retries treat matching files as complete. It does not update recording definitions or reload FreePBX. Synthetic filesystem contracts cover these behaviors; live PBX execution is not enabled or verified.
 
 1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
@@ -111,6 +113,7 @@ php tests/engine_contract.php
 php tests/recording_media_archive_contract.php
 php tests/recording_media_archive_inspector_contract.php
 php tests/recording_media_import_planner_contract.php
+php tests/recording_media_import_executor_contract.php
 php tests/capture_cli_contract.php
 python3 tests/registry_contract.py
 python3 tests/test_command_wrapper.py
