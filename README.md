@@ -1,4 +1,4 @@
-# Orchestrator 0.1.22
+# Orchestrator 0.1.23
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -44,7 +44,9 @@ The dedicated `recordings` profile captures only Framework version, pending Appl
 
 `RecordingMediaManifest` provides deterministic version-1 JSON envelopes containing per-recording verifier results, bound to the capture's source identity, capture timestamp and recordings-section SHA-256. It validates canonical JSON and an integrity SHA-256 before returning normalized verifier results usable by `RecordingMediaComparison`; input is size-bounded and rejects duplicate, malformed, out-of-order, or capture-mismatched references. Manifests include hashes and safe logical names only—no audio bytes, credentials, or filesystem paths.
 
-`fwconsole orchestrator capture-media` runs a local recordings-profile capture, then resolves the sound root exclusively from `$freepbx->Config->get('ASTVARLIBDIR') . '/sounds'`. The authenticated workbench also supports importing a reference capture-media envelope, capturing a local target envelope, downloading it, and comparing manifests. Both envelopes' embedded configuration captures and manifests are validated against the corresponding ordinary reference/target configuration captures before comparison. The UI distinguishes matching, missing, different and unverifiable dependencies, and reports extra target media without deletion proposals. GUI and CLI accept bounded language/format selections (defaults: `en` and `wav`), use existing web/CLI permissions without privilege escalation, and fail closed on invalid captures, limits or verification. Audio remains local: no audio transfer, import or modification occurs, and existing ordinary configuration comparison is unchanged.
+`fwconsole orchestrator capture-media` runs a local recordings-profile capture, then resolves the sound root exclusively from `$freepbx->Config->get('ASTVARLIBDIR') . '/sounds'`. The authenticated workbench also supports importing a reference capture-media envelope, capturing a local target envelope, downloading it, and comparing manifests. Both envelopes' embedded configuration captures and manifests are validated against the corresponding ordinary reference/target configuration captures before comparison. The UI distinguishes matching, missing, different and unverifiable dependencies, and reports extra target media without deletion proposals. GUI and CLI accept bounded language/format selections (defaults: `en` and `wav`), use existing web/CLI permissions without privilege escalation, and fail closed on invalid captures, limits or verification. Capture, verification and comparison do not transfer or modify audio; ordinary configuration comparison is unchanged. The separately described, explicitly authorised `export-media` command writes selected custom audio bytes only into a new local archive, without modifying source recordings.
+
+`fwconsole orchestrator export-media <capture-media.json> <new-archive.zip> --recording="After Hours" --authorize-audio-export` writes a portable ZIP only after explicit audio-export authorisation. Repeat `--recording` for each exact display name. The command validates the envelope and bound manifest, selects only the named recordings' available `custom/` references and verified language/format variants, and rechecks file identity, size and SHA-256 while reading. It rejects changed, unsafe, missing-selected variants and over-limit exports. The ZIP contains `capture-media.json`, custom audio under safe `audio/<language>/custom/...` paths, and an `archive-index.json` listing every payload file and SHA-256. The archive is capped at 400 entries, 100 MiB per file and 256 MiB total audio, created exclusively with private permissions, and never overwrites an existing path. Standard Asterisk sound packages, unrelated files and credentials are excluded. This operation does not modify source media and does not implement target import. Keep the archive private: it contains real audio bytes.
 
 1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
@@ -61,6 +63,8 @@ A full database dump copies internal ID relationships and may include credential
 
 ```sh
 fwconsole orchestrator capture --profile=all
+fwconsole orchestrator capture-media --profile=recordings > capture-media.json
+fwconsole orchestrator export-media capture-media.json selected-recordings.zip --recording="After Hours" --authorize-audio-export
 fwconsole orchestrator collect --profile=extensions
 fwconsole orchestrator manifest --profile=routing
 fwconsole orchestrator import captured.json > normalised.json
@@ -97,6 +101,8 @@ Review the unsigned module source and use the normal local module development wo
 
 ```sh
 php tests/engine_contract.php
+php tests/recording_media_archive_contract.php
+php tests/capture_cli_contract.php
 python3 tests/registry_contract.py
 python3 tests/test_command_wrapper.py
 node tests/workbench_contract.js

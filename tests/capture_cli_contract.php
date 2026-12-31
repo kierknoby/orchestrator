@@ -9,16 +9,17 @@ namespace Symfony\Component\Console\Command {
         public $arguments=[];
         public $options=[];
         public $optionDescriptions=[];
+        public $optionDefaults=[];
         protected function configure():void {}
         public function setName(string $name):self { $this->name=$name; return $this; }
         public function setDescription(string $description):self { $this->description=$description; return $this; }
         public function addArgument(string $name,$mode,string $description):self { $this->arguments[$name]=$description; return $this; }
-        public function addOption(string $name,?string $shortcut=null,?int $mode=null,string $description='',$default=null):self { $this->options[$name]=$default; $this->optionDescriptions[$name]=$description; return $this; }
+        public function addOption(string $name,?string $shortcut=null,?int $mode=null,string $description='',$default=null):self { $this->options[$name]=$default; $this->optionDescriptions[$name]=$description; $this->optionDefaults[$name]=$default; return $this; }
     }
 }
 namespace Symfony\Component\Console\Input {
     class InputArgument { const REQUIRED=1; const OPTIONAL=2; }
-    class InputOption { const VALUE_REQUIRED=1; }
+    class InputOption { const VALUE_REQUIRED=1; const VALUE_IS_ARRAY=4; const VALUE_NONE=8; }
     interface InputInterface { public function getArgument(string $name); public function getOption(string $name); }
 }
 namespace Symfony\Component\Console\Output {
@@ -75,7 +76,7 @@ namespace {
         $configure=new ReflectionMethod($command,'configure'); $configure->setAccessible(true); $configure->invoke($command);
         $execute=new ReflectionMethod($command,'execute'); $execute->setAccessible(true);
         $output=new ContractOutput();
-        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],array_merge(['profile'=>$profile,'mapping'=>null,'extension'=>$extension,'language'=>null,'format'=>null],$extraOptions)),$output);
+        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],array_merge(['profile'=>$profile,'mapping'=>null,'extension'=>$extension,'language'=>null,'format'=>null,'recording'=>[],'authorize-audio-export'=>false],$extraOptions)),$output);
         return [$status,$output->content,$command];
     }
     function signCapture(array $capture):array
@@ -184,7 +185,7 @@ namespace {
             'recordings CLI query excludes placeholder, local ID, password and file operations');
 
         $soundsRoot=$temporary.'/varlib';
-        foreach (['en/custom','en_US/custom'] as $directory) { mkdir($soundsRoot.'/sounds/'.$directory,0700,true); }
+        foreach (['en/custom','en_US/custom'] as $directory) { if (!is_dir($soundsRoot.'/sounds/'.$directory)) { mkdir($soundsRoot.'/sounds/'.$directory,0700,true); } }
         foreach (['after-01','after-02','welcome-main','welcome-alt'] as $name) {
             file_put_contents($soundsRoot.'/sounds/en/custom/'.$name.'.wav','synthetic '.$name);
         }
@@ -209,6 +210,45 @@ namespace {
         $manifestJson=json_encode($mediaEnvelope['media_manifest'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
         assertContract(strpos($manifestJson,$soundsRoot)===false && strpos($manifestJson,'synthetic after-01')===false,
             'capture-media output excludes absolute roots and audio payload');
+
+        $envelopePath=$temporary.'/capture-media.json';
+        $envelopeForExport=$output;
+        file_put_contents($envelopePath,trim($envelopeForExport));
+        $archiveDirectory=$temporary.'/archive-output';
+        mkdir($archiveDirectory,0700);
+        $archivePath=$archiveDirectory.'/cli-media.zip';
+        [$status,$output,$command]=invokeCommand('export-media','all',$envelopePath,$archivePath,null,
+            ['recording'=>['After Hours'],'authorize-audio-export'=>false]);
+        assertContract($status===1 && strpos($output,'Explicit audio export authorisation is required.')!==false
+            && !file_exists($archivePath),'export-media requires explicit audio authorisation before creating an archive');
+        [$status,$output,$command]=invokeCommand('export-media','all',$envelopePath,$archivePath,null,
+            ['recording'=>['After Hours'],'authorize-audio-export'=>true]);
+        $archiveResult=json_decode(trim($output),true,16,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $archiveResult['status']==='archive_created'
+            && $archiveResult['source_audio_modified']===false && is_file($archivePath),
+            'export-media CLI creates an archive only after explicit audio authorisation');
+        assertContract(array_key_exists('recording',$command->options) && array_key_exists('authorize-audio-export',$command->options)
+            && strpos($command->arguments['action'],'export-media')!==false,
+            'export-media help advertises exact recording selection and explicit authorisation');
+        $archiveIndexPath=$temporary.'/archive-index.json';
+        exec('unzip -p '.escapeshellarg($archivePath).' archive-index.json > '.escapeshellarg($archiveIndexPath),$indexOutput,$indexStatus);
+        $archiveIndex=json_decode((string)file_get_contents($archiveIndexPath),true,16,JSON_THROW_ON_ERROR);
+        $indexed=array_column($archiveIndex['indexed_files']??[],null,'path');
+        $embeddedEnvelope=(string)shell_exec('unzip -p '.escapeshellarg($archivePath).' capture-media.json');
+        assertContract($indexStatus===0 && count($indexed)===3 && isset($indexed['capture-media.json'],$indexed['audio/en/custom/after-01.wav'])
+            && hash_equals($indexed['capture-media.json']['sha256'],hash('sha256',$embeddedEnvelope))
+            && hash_equals($indexed['audio/en/custom/after-01.wav']['sha256'],hash('sha256','synthetic after-01')),
+            'export-media CLI archive includes matching envelope and selected audio checksums');
+        $zipEntries=[];
+        exec('unzip -Z1 '.escapeshellarg($archivePath),$zipEntries,$zipStatus);
+        assertContract($zipStatus===0 && in_array('audio/en/custom/after-01.wav',$zipEntries,true)
+            && in_array('audio/en/custom/after-02.wav',$zipEntries,true)
+            && !in_array('audio/en_US/custom/welcome-main.wav',$zipEntries,true),
+            'export-media includes only selected custom recording variants');
+        [$status,$output]=invokeCommand('export-media','all',$envelopePath,$archivePath,null,
+            ['recording'=>['After Hours'],'authorize-audio-export'=>true]);
+        assertContract($status===1 && strpos($output,'never overwritten')!==false,
+            'export-media refuses to overwrite an existing archive');
 
         [$status,$output]=invokeCommand('capture-media','all',null,null,null,
             ['language'=>'en,en_US','format'=>'wav']);

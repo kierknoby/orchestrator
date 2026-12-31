@@ -1,6 +1,6 @@
 # Verification status
 
-Orchestrator is an experimental 0.1.22 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
+Orchestrator is an experimental 0.1.23 module developed by FreePBX UK. Verification below separates locally repeatable contracts from the specific FreePBX 17 development integration that was exercised; it does not establish production readiness.
 
 ## Current local checks
 
@@ -17,6 +17,7 @@ Orchestrator is an experimental 0.1.22 module developed by FreePBX UK. Verificat
 - Portable recording media manifests have a synthetic capture-bound contract covering deterministic canonical encoding, version and SHA-256 integrity validation, recording-section hash/source/timestamp binding, ordered per-recording references, language/format preservation, malformed/oversized/tampered/ambiguous inputs, and output of validated verifier results to the comparison engine. Fixtures include only synthetic hashes and metadata; manifests contain no audio, credentials or filesystem paths.
 - CLI `capture-media` is covered with a fake local collector, a synthetic FreePBX Config directory, and temporary synthetic sounds. It checks combined capture/manifest JSON, root resolution through `ASTVARLIBDIR`, bounded language/format options, sanitized failures, and absence of audio/root data in the envelope. It does not invoke a real collector, PBX, or database.
 - Workbench media capture/comparison is covered by its actual-view integration contract using a fake bounded collector, a synthetic FreePBX Config object, and temporary synthetic sound files. It checks downloadable envelope output, validation of both envelope captures against separately supplied configuration captures, rejection of detached captures, path-safe response output, CSRF enforcement, escaped status rendering, target-only reporting and absence of any audio write/transfer path. No FreePBX session, collector, PBX or database is used.
+- `RecordingMediaArchive` has a synthetic audio contract that parses the generated ZIP entries, validates payload CRCs and the index SHA-256/size for each included file, verifies selected custom-only scope and archive permissions, and rejects unauthorised, unknown, changed, symlinked, and existing-output cases. `export-media` CLI contracts verify explicit authorisation, exact recording selection, local ZIP creation and no overwrite. All tests use temporary synthetic audio and do not contact a PBX.
 - The native extension adapter contract uses mocked Core methods and synthetic sealed plans/captures. It covers create behavior, identity conflicts, Core validation/import failures, secret non-disclosure, post-operation verification, approval-ready preflight and rejection of stale/drifted targets, target identity changes, pending Apply Config, blocked/extra plans, dependency errors and modified expected outcomes. It performs no real import, Core call for preflight, or PBX contact.
 - Modified engine, CLI command and contract test pass `php -l` in the current development environment (PHP 8.4.29).
 

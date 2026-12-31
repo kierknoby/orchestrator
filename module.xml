@@ -2,13 +2,13 @@
 <module>
   <rawname>orchestrator</rawname>
   <name>Orchestrator</name>
-  <version>0.1.22</version>
+  <version>0.1.23</version>
   <publisher>FreePBX UK</publisher>
   <license>GPLv3+</license>
   <licenselink>https://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
   <category>Admin</category>
   <changelog>
-  *0.1.22 Experimental module* Integrates bounded, read-only media capture and bound manifest comparison into the authenticated administration workbench.
+  *0.1.23 Experimental module* Adds explicitly authorised, bounded export of selected custom recording media to a checksummed portable ZIP archive.
   </changelog>
   <description>Engineer-led PBX configuration validation and reconciliation. Cross-version development candidate; no automatic changes.</description>
   <menuitems><orchestrator>Orchestrator</orchestrator></menuitems>

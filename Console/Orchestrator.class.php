@@ -3,24 +3,27 @@ declare(strict_types=1);
 namespace FreePBX\Console\Command;
 
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Input\InputArgument;
 require_once dirname(__DIR__).'/Engine/OrchestrationEngine.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaCaptureWorkflow.php';
+require_once dirname(__DIR__).'/Engine/RecordingMediaArchive.php';
 
 class Orchestrator extends Command
 {
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
-            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration capture, plan file for preflight-create, or - for stdin')
-            ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture file')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
+            ->addArgument('reference',InputArgument::OPTIONAL,'Configuration/media envelope input file, plan file for preflight-create, or - for stdin')
+            ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture or exclusive output ZIP path')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all','all')
             ->addOption('language',null,InputOption::VALUE_REQUIRED,'Comma-separated language allowlist for capture-media (default: en)')
             ->addOption('format',null,InputOption::VALUE_REQUIRED,'Comma-separated format allowlist for capture-media (default: wav)')
+            ->addOption('recording',null,InputOption::VALUE_REQUIRED|InputOption::VALUE_IS_ARRAY,'Exact custom recording display name to include (repeat for multiple)',[])
+            ->addOption('authorize-audio-export',null,InputOption::VALUE_NONE,'Explicitly authorise copying selected custom audio bytes into a local ZIP archive',false)
             ->addOption('mapping',null,InputOption::VALUE_REQUIRED,'Optional local JSON trunk role mapping file')
             ->addOption('extension',null,InputOption::VALUE_REQUIRED,'Isolate one missing fixed PJSIP extension and its required device (reconcile only)');
     }
@@ -38,6 +41,12 @@ class Orchestrator extends Command
             }
             if ($input->getOption('format')!==null && $action!=='capture-media') {
                 throw new \InvalidArgumentException('--format is supported only with capture-media.');
+            }
+            if ($input->getOption('recording') && $action!=='export-media') {
+                throw new \InvalidArgumentException('--recording is supported only with export-media.');
+            }
+            if ($input->getOption('authorize-audio-export') && $action!=='export-media') {
+                throw new \InvalidArgumentException('--authorize-audio-export is supported only with export-media.');
             }
             if ($extensionOption!==null && $action!=='reconcile') {
                 throw new \InvalidArgumentException('--extension is supported only with reconcile.');
@@ -64,6 +73,30 @@ class Orchestrator extends Command
                 $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaCaptureWorkflow())
                     ->build($capture,$soundsDirectory,$languages,$formats);
                 $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
+                return 0;
+            }
+            if ($action==='export-media') {
+                if ($input->getOption('profile')!=='all') { throw new \InvalidArgumentException('export-media does not accept a capture profile.'); }
+                if ($input->getOption('language')!==null || $input->getOption('format')!==null || $extensionOption!==null) {
+                    throw new \InvalidArgumentException('Use only --recording and --authorize-audio-export with export-media.');
+                }
+                $selected=$input->getOption('recording');
+                if (!is_array($selected) || !$selected || count($selected)>100) { throw new \InvalidArgumentException('Specify 1 to 100 exact --recording display names.'); }
+                $freepbx=$GLOBALS['freepbx']??null;
+                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
+                $astVarLibDir=$config->get('ASTVARLIBDIR');
+                if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
+                    throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.');
+                }
+                $envelope=$this->readCapture($input->getArgument('reference'));
+                $outputPath=$input->getArgument('target');
+                if (!is_string($outputPath) || $outputPath==='') { throw new \InvalidArgumentException('A new output ZIP path is required as the target argument.'); }
+                $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaArchive())->export(
+                    $envelope,rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds',$selected,$outputPath,
+                    $input->getOption('authorize-audio-export')===true);
+                $output->writeln(json_encode(['status'=>'archive_created','files'=>$result['files'],'audio_bytes'=>$result['audio_bytes'],
+                    'path'=>$result['path'],'source_audio_modified'=>false],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
                 return 0;
             }
             if ($action==='collect') {
@@ -112,7 +145,7 @@ class Orchestrator extends Command
             return in_array($result['status']??'',['review_required','incomplete_scope','blocked_review_required','review_only','preflight_changed','configuration_matches_pending_apply'],true)?2:0;
         } catch (\Throwable $e) {
             $message=$e->getMessage();
-            if ($action==='capture-media' && (strpos($message,'/')!==false || strpos($message,'\\')!==false)) {
+            if (in_array($action,['capture-media','export-media'],true) && (strpos($message,'/')!==false || strpos($message,'\\')!==false)) {
                 $message='Media capture failed validation or local verification.';
             }
             $output->writeln('Orchestrator: '.$message,OutputInterface::OUTPUT_RAW);
