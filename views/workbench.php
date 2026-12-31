@@ -83,7 +83,7 @@ $manifest=$engine->collectManifest($profile);
 <link rel="stylesheet" href="modules/orchestrator/assets/css/workbench.css">
 <div class="container-fluid" id="orchestrator-workbench">
   <div class="orchestrator-header">
-    <h1>Orchestrator <small>0.1.15 &middot; Development build</small></h1>
+    <h1>Orchestrator <small>0.1.16 &middot; Development build</small></h1>
     <p class="lead">Capture, compare and safely plan PBX configuration changes.</p>
     <div class="alert alert-warning" role="status">Development only. No corrective writes or automatic Apply Config. Review every proposed action.</div>
   </div>
@@ -99,7 +99,7 @@ $manifest=$engine->collectManifest($profile);
           <div class="orchestrator-capture-options">
             <label for="orchestrator-profile">Capture / export profile</label>
             <select class="form-control" name="collector_profile" id="orchestrator-profile">
-            <?php foreach (['identity'=>'Identity and pending changes','extensions'=>'Extensions and devices','routing'=>'Routing and devices','ringgroups'=>'Ring groups','ivr'=>'IVRs','queues'=>'Queues','announcements'=>'Announcements','all'=>'All supported sections'] as $name=>$label): ?>
+            <?php foreach (['identity'=>'Identity and pending changes','extensions'=>'Extensions and devices','routing'=>'Routing and devices','ringgroups'=>'Ring groups','ivr'=>'IVRs','queues'=>'Queues','announcements'=>'Announcements','timeconditions'=>'Time Conditions','all'=>'All supported sections'] as $name=>$label): ?>
               <option value="<?= $escape($name) ?>" <?= $profile===$name?'selected':'' ?>><?= $escape($label) ?></option>
             <?php endforeach; ?>
             </select>

@@ -32,6 +32,7 @@ final class ReconciliationPlanner
             'ivrs'=>[0],'ivr_entries'=>[0,1],
             'queues'=>[0],
             'announcements'=>[0],
+            'timeconditions'=>[0],'timegroups'=>[0],'timegroup_rules'=>[0,1],
         ];
         foreach ($identity as $section=>$keyColumns) {
             if (!isset($reference['sections'][$section],$target['sections'][$section])) { continue; }
@@ -89,6 +90,13 @@ final class ReconciliationPlanner
                     $dependencyIssues[]=['section'=>'announcements','code'=>'unsupported_reconciliation_difference',
                         'severity'=>'block','record'=>$desired,
                         'message'=>'Announcement differences are comparable but corrective operations are unsupported; resolve local recording and destination references on the target.'];
+                } elseif (in_array($section,['timeconditions','timegroups','timegroup_rules'],true)) {
+                    $blocked=true;
+                    $candidate['state']='unsupported_review_only';
+                    $candidate['reason']='Time Condition and Time Group differences cannot be corrected automatically; local destinations and calendar/timegroup references require target-specific review. Calendar-backed semantics may differ from conventional Time Groups.';
+                    $dependencyIssues[]=['section'=>$section,'code'=>'unsupported_reconciliation_difference',
+                        'severity'=>'block','record'=>$desired,
+                        'message'=>'Time Condition and Time Group differences are comparable but corrective operations are unsupported; resolve local references and calendar semantics on the target.'];
                 }
                 $candidates[]=$candidate;
             }

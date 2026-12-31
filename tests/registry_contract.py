@@ -21,6 +21,8 @@ COLUMNS={
  'ivr_details':{'id','name','announcement'},'ivr_entries':{'ivr_id','selection','dest'},
  'queues_config':{'extension','descr','grppre','alertinfo','ringing','maxwait','ivr_id','dest','cwignore','queuewait','use_queue_context','togglehint','qnoanswer','callconfirm','callconfirm_id','qregex','agentannounce_id','joinannounce_id','monitor_type','monitor_heard','monitor_spoken','callback_id'},
  'announcement':{'description','recording_id','allow_skip','post_dest','return_ivr','noanswer','repeat_msg'},
+ 'timeconditions':{'displayname','time','truegoto','falsegoto','deptname','generate_hint','invert_hint','priority','timezone','mode','calendar_id','calendar_group_id'},
+ 'timegroups_details':{'timegroupid','description'},'timegroups_groups':{'timegroupid','time'},
  'trunks':{'trunkid','name','tech','disabled','outcid','keepcid','maxchans','dialoutprefix','continue'},
 }
 def canonical(value):
@@ -55,6 +57,15 @@ class RegistryContract(unittest.TestCase):
             'announcement.description','announcement.recording_id','announcement.allow_skip',
             'announcement.post_dest','announcement.return_ivr','announcement.noanswer','announcement.repeat_msg'])
         self.assertNotIn('announcement_id',RULES['sections']['announcements']['fields'])
+        self.assertEqual(set(RULES['profiles']['timeconditions']),{'framework','pending_reload','timeconditions','timegroups','timegroup_rules'})
+        self.assertEqual(list(RULES['sections']['timeconditions']['fields'].values()),[
+            'timeconditions.displayname','timeconditions.time','timeconditions.truegoto','timeconditions.falsegoto',
+            'timeconditions.deptname','timeconditions.generate_hint','timeconditions.invert_hint','timeconditions.priority',
+            'timeconditions.timezone','timeconditions.mode','timeconditions.calendar_id','timeconditions.calendar_group_id'])
+        self.assertNotIn('timeconditions_id',RULES['sections']['timeconditions']['fields'])
+        self.assertNotIn('fcc_password',RULES['sections']['timeconditions']['fields'])
+        self.assertEqual(RULES['sections']['timegroup_rules']['joins'],[
+            {'table':'timegroups_details','left':'timegroups_groups.timegroupid','right':'timegroups_details.timegroupid'}])
     def test_fixtures_reproduce_hashes(self):
         for path in (ROOT/'tests/fixtures').glob('*.json'):
             data=json.loads(path.read_text())

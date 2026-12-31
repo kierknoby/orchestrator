@@ -141,6 +141,19 @@ namespace {
             && strpos($announcementCommand,'`announcement`.`repeat_msg`')!==false
             && strpos($announcementCommand,'announcement_id')===false,
             'announcements CLI query uses the exact projection without local numeric ID');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/timeconditions.json');
+        [$status,$output]=invokeCommand('capture','timeconditions');
+        $timeCapture=json_decode(trim($output),true,20,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $timeCapture['profile']==='timeconditions'
+            && count($timeCapture['sections']['timeconditions'])===2,
+            'CLI capture supports dedicated timeconditions profile');
+        $timeCommand=$compiler->describe('timeconditions')['command'];
+        assertContract(strpos($timeCommand,'`timeconditions`.`displayname`')!==false
+            && strpos($timeCommand,'`timeconditions`.`timeconditions_id`')===false
+            && strpos($timeCommand,'fcc_password')===false
+            && strpos($timeCommand,'`timegroups_groups`.`timegroupid`')!==false
+            && strpos($timeCommand,'`timegroups_details`.`description`')!==false,
+            'Time Conditions CLI query uses logical names and excludes local IDs and password');
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');

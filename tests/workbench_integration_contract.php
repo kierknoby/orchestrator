@@ -115,6 +115,8 @@ try {
         'workbench exposes dedicated queues capture and export profile');
     contractCheck(strpos($html,'<option value="announcements"')!==false && strpos($html,'Announcements</option>')!==false,
         'workbench exposes dedicated announcements capture and export profile');
+    contractCheck(strpos($html,'<option value="timeconditions"')!==false && strpos($html,'Time Conditions</option>')!==false,
+        'workbench exposes dedicated Time Conditions capture and export profile');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -206,6 +208,22 @@ try {
     $html=$makeRequest('POST',$announcementComparePost);
     contractCheck(strpos($html,'announcements')!==false && strpos($html,'Review required')!==false,
         'GUI compares announcement settings through the shared engine');
+    $timeconditions=(string)file_get_contents(__DIR__.'/fixtures/timeconditions.json');
+    $timePost=$post('validate_reference',$csrf,$timeconditions);
+    $timePost['collector_profile']='timeconditions';
+    $html=$makeRequest('POST',$timePost);
+    contractCheck(strpos($html,'local_timegroup_reference_requires_review')!==false
+        && strpos($html,'local_calendar_reference_requires_review')!==false
+        && strpos($html,'local_destination_reference_requires_review')!==false,
+        'GUI Time Conditions import flags Time Group, calendar, and destination references');
+    $timeData=json_decode($timeconditions,true,16,JSON_THROW_ON_ERROR);
+    $timeData['sections']['timeconditions'][0][1]='mon-fri,08:00-17:00';
+    $timeData=signCapture($timeData);
+    $timeComparePost=$post('compare',$csrf,$timeconditions,ConfigurationCapture::encode($timeData));
+    $timeComparePost['collector_profile']='timeconditions';
+    $html=$makeRequest('POST',$timeComparePost);
+    contractCheck(strpos($html,'timeconditions')!==false && strpos($html,'Review required')!==false,
+        'GUI compares Time Condition and Time Group data through the shared engine');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false

@@ -16,6 +16,7 @@ $ringgroupsFile=(string)file_get_contents(__DIR__.'/fixtures/ringgroups.json');
 $ivrFile=(string)file_get_contents(__DIR__.'/fixtures/ivr.json');
 $queuesFile=(string)file_get_contents(__DIR__.'/fixtures/queues.json');
 $announcementsFile=(string)file_get_contents(__DIR__.'/fixtures/announcements.json');
+$timeconditionsFile=(string)file_get_contents(__DIR__.'/fixtures/timeconditions.json');
 $checks=0;
 function check(bool $condition,string $label):void {
     global $checks;
@@ -303,6 +304,56 @@ foreach ($announcementPlan['projection_issues'] as $issue) {
 check($announcementPlan['status']==='blocked_review_required' && $announcementUnsupported
     && $announcementPlan['candidates'][0]['state']==='unsupported_review_only',
     'announcement corrective differences are explicitly blocked and review-only');
+$timeconditions=$engine->import($timeconditionsFile);
+check($timeconditions['profile']==='timeconditions' && count($timeconditions['sections']['timeconditions'])===2
+    && count($timeconditions['sections']['timegroups'])===2 && count($timeconditions['sections']['timegroup_rules'])===2,
+    'dedicated timeconditions profile imports conditions and named Time Groups');
+$timeValidation=$engine->validate($timeconditionsFile);
+$timeReviewCodes=array_column($timeValidation['issues'],'code');
+check(in_array('local_timegroup_reference_requires_review',$timeReviewCodes,true)
+    && in_array('local_destination_reference_requires_review',$timeReviewCodes,true)
+    && in_array('local_calendar_reference_requires_review',$timeReviewCodes,true),
+    'timegroup, calendar, and destination references require local review');
+$calendarRows=array_values(array_filter($timeconditions['sections']['timeconditions'],static function(array $row){return $row[9]==='calendar';}));
+check(count($calendarRows)===1 && $calendarRows[0][10]==='cal-7' && $calendarRows[0][11]==='group-3',
+    'calendar-backed conditions retain calendar references without Time Group reinterpretation');
+$timeChanged=$timeconditions;
+$timeChanged['sections']['timeconditions'][0][1]='41';
+$timeChanged['sections']['timegroup_rules'][0][1]='mon-fri,08:00-17:00';
+$timeChanged=signFixture($timeChanged);
+$timeCompare=$engine->compare($timeconditionsFile,ConfigurationCapture::encode($timeChanged));
+check(isset($timeCompare['sections']['timeconditions'],$timeCompare['sections']['timegroups'],$timeCompare['sections']['timegroup_rules'])
+    && !$timeCompare['sections']['timegroup_rules']['matches']
+    && $timeCompare['sections']['timegroup_rules']['missing'][0][0]==='Business Hours',
+    'Time Group expressions are compared and preserved under logical descriptions');
+$orphanTime=$timeconditions;
+$orphanTime['sections']['timegroup_rules'][]=['Unknown Group','sun,12:00-13:00'];
+$orphanTime=signFixture($orphanTime);
+$orphanBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($orphanTime))['issues'] as $issue) {
+    if ($issue['code']==='orphaned_timegroup_rule' && $issue['severity']==='block') { $orphanBlocked=true; }
+}
+check($orphanBlocked,'orphaned Time Group rules are blocked');
+$duplicateTime=$timeconditions;
+$duplicateTime['sections']['timegroups'][]=['Weekend'];
+$duplicateTime=signFixture($duplicateTime);
+$duplicateBlocked=false;
+foreach ($engine->validate(ConfigurationCapture::encode($duplicateTime))['issues'] as $issue) {
+    if ($issue['section']==='timegroups' && $issue['code']==='ambiguous_or_missing_identity' && $issue['severity']==='block') { $duplicateBlocked=true; }
+}
+check($duplicateBlocked,'duplicate Time Group descriptions are blocked');
+$changedTime=$timeconditions;
+$changedTime['sections']['timeconditions'][0][2]='ext-local,999,1';
+$changedTime=signFixture($changedTime);
+$timePlan=$engine->plan(ConfigurationCapture::encode($changedTime),$timeconditionsFile);
+$timeUnsupported=false;
+foreach ($timePlan['projection_issues'] as $issue) {
+    if (in_array(($issue['section']??null),['timeconditions','timegroups','timegroup_rules'],true)
+        && ($issue['code']??null)==='unsupported_reconciliation_difference') { $timeUnsupported=true; }
+}
+check($timePlan['status']==='blocked_review_required' && $timeUnsupported
+    && $timePlan['candidates'][0]['state']==='unsupported_review_only',
+    'Time Condition and Time Group corrections are explicitly unsupported and blocked');
 $subset=$engine->exportSubset($ref,'extensions');
 check($subset===$engine->import($extensionFile),'extension-only export is deterministic');
 check($engine->compare($ref,$extensionFile)['status']==='incomplete_scope','partial target cannot pass full comparison');

@@ -57,6 +57,13 @@
       "framework",
       "pending_reload",
       "announcements"
+    ],
+    "timeconditions": [
+      "framework",
+      "pending_reload",
+      "timeconditions",
+      "timegroups",
+      "timegroup_rules"
     ]
   },
   "sections": {
@@ -291,6 +298,46 @@
         "repeat_msg": "announcement.repeat_msg"
       },
       "maximum": 5000
+    },
+    "timeconditions": {
+      "table": "timeconditions",
+      "fields": {
+        "displayname": "timeconditions.displayname",
+        "time": "timeconditions.time",
+        "truegoto": "timeconditions.truegoto",
+        "falsegoto": "timeconditions.falsegoto",
+        "deptname": "timeconditions.deptname",
+        "generate_hint": "timeconditions.generate_hint",
+        "invert_hint": "timeconditions.invert_hint",
+        "priority": "timeconditions.priority",
+        "timezone": "timeconditions.timezone",
+        "mode": "timeconditions.mode",
+        "calendar_id": "timeconditions.calendar_id",
+        "calendar_group_id": "timeconditions.calendar_group_id"
+      },
+      "maximum": 5000
+    },
+    "timegroups": {
+      "table": "timegroups_details",
+      "fields": {
+        "description": "timegroups_details.description"
+      },
+      "maximum": 5000
+    },
+    "timegroup_rules": {
+      "table": "timegroups_groups",
+      "fields": {
+        "description": "timegroups_details.description",
+        "time_expression": "timegroups_groups.time"
+      },
+      "joins": [
+        {
+          "table": "timegroups_details",
+          "left": "timegroups_groups.timegroupid",
+          "right": "timegroups_details.timegroupid"
+        }
+      ],
+      "maximum": 20000
     }
   }
 }

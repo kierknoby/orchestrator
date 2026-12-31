@@ -24,6 +24,7 @@ final class ConfigurationValidator
             'ivrs'=>[0],'ivr_entries'=>[0,1],
             'queues'=>[0],
             'announcements'=>[0],
+            'timeconditions'=>[0],'timegroups'=>[0],'timegroup_rules'=>[0,1],
         ];
         $indexes=[];
         foreach ($identities as $name=>$columns) {
@@ -81,6 +82,24 @@ final class ConfigurationValidator
             }
             if (($row[3]??null)!==null && $row[3]!=='') {
                 $add('announcements','local_destination_reference_requires_review',$row,'review');
+            }
+        }
+        foreach ($sections['timeconditions']??[] as $row) {
+            foreach ([
+                2=>'local_destination_reference_requires_review',
+                3=>'local_destination_reference_requires_review',
+                4=>'local_timegroup_reference_requires_review',
+                10=>'local_calendar_reference_requires_review',
+                11=>'local_calendar_reference_requires_review',
+            ] as $column=>$code) {
+                if (($row[$column]??null)!==null && $row[$column]!=='') {
+                    $add('timeconditions',$code,$row,'review');
+                }
+            }
+        }
+        foreach ($sections['timegroup_rules']??[] as $row) {
+            if (($row[0]??null)===null || !isset($indexes['timegroups'][ConfigurationCapture::encode([$row[0]])])) {
+                $add('timegroup_rules','orphaned_timegroup_rule',$row,'block');
             }
         }
         if (isset($sections['pending_reload']) && ($sections['pending_reload']!==[['false']] && $sections['pending_reload']!==[['0']])) {
