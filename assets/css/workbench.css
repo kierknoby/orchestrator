@@ -303,6 +303,44 @@
     background: #f5f9fc;
 }
 
+#orchestrator-workbench .orchestrator-media-export-selection {
+    max-height: 220px;
+    overflow: auto;
+    margin: 12px 0;
+    padding: 10px 14px;
+    border: 1px solid #d7dce2;
+    border-radius: 4px;
+}
+
+#orchestrator-workbench .orchestrator-media-export-selection legend {
+    width: auto;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+#orchestrator-workbench .orchestrator-media-import-plan {
+    margin-top: 16px;
+    padding: 14px;
+    border-left: 4px solid #008577;
+    background: #f5f9fc;
+}
+
+#orchestrator-workbench .orchestrator-media-already_matching {
+    background-color: #2e7d32;
+}
+
+#orchestrator-workbench .orchestrator-media-eligible_for_creation {
+    background-color: #9a6700;
+}
+
+#orchestrator-workbench .orchestrator-media-conflicting,
+#orchestrator-workbench .orchestrator-media-unverifiable {
+    background-color: #a12622;
+}
+
 #orchestrator-workbench .orchestrator-media-label {
     display: inline-block;
     min-width: 88px;

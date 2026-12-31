@@ -4,6 +4,9 @@ declare(strict_types=1);
 require __DIR__.'/../Engine/OrchestrationEngine.php';
 require_once __DIR__.'/../Engine/RecordingMediaCaptureWorkflow.php';
 require_once __DIR__.'/../Engine/RecordingMediaManifest.php';
+require_once __DIR__.'/../Engine/RecordingMediaArchiveInspector.php';
+require_once __DIR__.'/../Engine/RecordingMediaImportPlanner.php';
+require_once __DIR__.'/../Engine/WorkbenchMediaArchiveStore.php';
 
 use FreePBX\modules\Orchestrator\Engine\ConfigurationCapture;
 use FreePBX\modules\Orchestrator\Engine\OrchestrationEngine;
@@ -78,6 +81,7 @@ function runWorkbenchWorker(string $requestPath):void
     }
     $_SERVER['REQUEST_METHOD']=$request['method'];
     $_POST=$request['post'];
+    $_FILES=$request['files']??[];
     ob_start();
     include dirname(__DIR__).'/views/workbench.php';
     echo ob_get_clean();
@@ -136,6 +140,9 @@ try {
         'workbench exposes dedicated recordings capture and export profile');
     contractCheck(strpos($html,'Media Capture')!==false && strpos($html,'Validate and compare media manifests')!==false,
         'workbench exposes a separate media capture and comparison stage');
+    contractCheck(strpos($html,'0.1.30')!==false && strpos($html,'approve_media_import')===false
+        && strpos($html,'approve_recording_registration')===false,
+        'initial workbench renders the 0.1.30 staged workflow without premature approvals');
     $css=(string)file_get_contents(dirname(__DIR__).'/assets/css/workbench.css');
     contractCheck(strpos($css,'#orchestrator-workbench .btn-primary')!==false
         && strpos($css,'#orchestrator-workbench .btn-primary:hover')!==false
@@ -302,6 +309,118 @@ try {
         && count($targetEnvelope['media_manifest']['recording_ids']['items'])===3
         && isset($targetEnvelope['recording_id_capture']),
         'local media download contains a schema-1 envelope with bound ID map and capture evidence');
+    $exportMediaPost=$post('export_media_archive',$csrf,$recordings,$targetRecordings);
+    $exportMediaPost['mediaTarget']=$targetEnvelopeJson;
+    $exportMediaPost['media_recordings']=['After Hours'];
+    $exportMediaPost['authorize_audio_export']='yes';
+    $exportHtml=$makeRequest('POST',$exportMediaPost,['capture_json'=>$targetRecordings,'id_capture_json'=>$targetIds,
+        'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($exportHtml,'Authorised custom recording archive created')!==false
+        && strpos($exportHtml,'Download custom recording ZIP')!==false
+        && strpos($exportHtml,$mediaTargetRoot)===false && strpos($exportHtml,'synthetic after-01')===false,
+        'authorised export stages a session-bound ZIP without embedding audio or paths in HTML');
+    preg_match('/name="mediaArchiveName" value="([a-z0-9.-]+\.zip)"/',$exportHtml,$archiveNameMatch);
+    $archiveName=$archiveNameMatch[1]??'';
+    $downloadPost=$post('download_media_archive',$csrf,$recordings,$targetRecordings);
+    $downloadPost['mediaArchiveName']=$archiveName;
+    contractCheck($archiveName!=='' && preg_match('/^export-[a-f0-9]{48}\.zip$/D',$archiveName)===1,
+        'export download uses an opaque random session archive identifier');
+    $sessionBytes=(string)file_get_contents($temporaryDirectory.'/sess_'.$sessionId);
+    contractCheck(strpos($sessionBytes,'synthetic after-01')===false && strpos($sessionBytes,'audio/')===false,
+        'session state carries archive metadata only and never audio payload bytes');
+    contractCheck(strpos($exportHtml,'value="'.$mediaTargetRoot)===false
+        && strpos($exportHtml,$mediaTargetRoot)===false,
+        'session HTML exposes no temporary server archive or sounds paths');
+    $stagedPlan=['kind'=>'test_plan','created_at'=>time(),'files'=>[['sha256'=>str_repeat('a',64)]]];
+    $storeContract=new \FreePBX\modules\Orchestrator\Engine\WorkbenchMediaArchiveStore();
+    $privateWorkspace=$storeContract->directory(hash('sha256',$sessionId."\0".$csrf));
+    $privateArchive=$storeContract->newArchivePath($privateWorkspace,'upload');
+    file_put_contents($privateArchive,'synthetic staged ZIP placeholder'); chmod($privateArchive,0600);
+    $privateArchiveName=basename($privateArchive);
+    $storeContract->saveWorkflow($privateWorkspace,$privateArchiveName,['archive_name'=>$privateArchiveName,
+        'created_at'=>time(),'stage'=>'media_review','media_plan'=>$stagedPlan]);
+    $storedWorkflow=$storeContract->loadWorkflow($privateWorkspace,$privateArchiveName);
+    $sessionBytes=(string)file_get_contents($temporaryDirectory.'/sess_'.$sessionId);
+    contractCheck(($storedWorkflow['media_plan']['files'][0]['sha256']??null)===str_repeat('a',64)
+        && strpos($sessionBytes,'test_plan')===false && strpos($sessionBytes,'sha256')===false,
+        'sealed workflow state persists in a private sidecar rather than PHP session data');
+    $wrongWorkspace=$storeContract->directory(hash('sha256','other-session'));
+    try { $storeContract->loadWorkflow($wrongWorkspace,$privateArchiveName); contractCheck(false,'session sidecar isolation'); }
+    catch (InvalidArgumentException $expected) { contractCheck(true,'workflow sidecar is isolated to its private session workspace'); }
+    $storeContract->delete($privateWorkspace,$privateArchiveName);
+    contractCheck(!file_exists(substr($privateArchive,0,-4).'.state'),'discard removes both staged archive and workflow sidecar');
+    $expiredArchive=$storeContract->newArchivePath($privateWorkspace,'upload');
+    file_put_contents($expiredArchive,'expired'); chmod($expiredArchive,0600);
+    $expiredName=basename($expiredArchive);
+    $storeContract->saveWorkflow($privateWorkspace,$expiredName,['archive_name'=>$expiredName,'created_at'=>time()-601,'stage'=>'media_review']);
+    touch($expiredArchive,time()-601); touch(substr($expiredArchive,0,-4).'.state',time()-601);
+    $storeContract->directory(hash('sha256',$sessionId."\0".$csrf));
+    contractCheck(!file_exists($expiredArchive) && !file_exists(substr($expiredArchive,0,-4).'.state'),
+        'expired archives and workflow sidecars are pruned securely');
+    try { $storeContract->storeUpload('/etc/hosts',UPLOAD_ERR_OK,filesize('/etc/hosts'),$privateWorkspace); contractCheck(false,'arbitrary path upload rejection'); }
+    catch (InvalidArgumentException $expected) { contractCheck(true,'archive store rejects arbitrary server paths even with a valid-looking upload status'); }
+    $wrongSessionId='wbcontract'.bin2hex(random_bytes(8));
+    $wrongSessionDownload=$makeRequest('POST',$downloadPost,['capture_json'=>$targetRecordings,'id_capture_json'=>$targetIds,
+        'astvarlibdir'=>$mediaTargetRoot,'session_id'=>$wrongSessionId]);
+    contractCheck(strpos($wrongSessionDownload,'Session media archive is unavailable.')!==false,
+        'archive download is isolated to the session that created it');
+    $downloadedArchive=$makeRequest('POST',$downloadPost,['capture_json'=>$targetRecordings,'id_capture_json'=>$targetIds,
+        'astvarlibdir'=>$mediaTargetRoot]);
+    $downloadedArchivePath=$temporaryDirectory.'/workbench-export.zip';
+    file_put_contents($downloadedArchivePath,$downloadedArchive);
+    $downloadInspection=(new \FreePBX\modules\Orchestrator\Engine\RecordingMediaArchiveInspector())->inspect($downloadedArchivePath);
+    contractCheck($downloadInspection['status']==='archive_valid' && $downloadInspection['files']>=3
+        && strpos($downloadedArchive,'<div')===false,
+        'one-time authenticated response streams a valid ZIP rather than rendering audio in a page');
+    $repeatedDownload=$makeRequest('POST',$downloadPost,['capture_json'=>$targetRecordings,'id_capture_json'=>$targetIds,
+        'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($repeatedDownload,'Session media archive is unavailable.')!==false,
+        'session-bound export download is one-time and cannot be replayed');
+    $fakeUpload=$temporaryDirectory.'/not-uploaded.zip';
+    file_put_contents($fakeUpload,$downloadedArchive);
+    $uploadPost=$post('upload_media_archive',$csrf,$recordings,$targetRecordings);
+    $uploadHtml=$makeRequest('POST',$uploadPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot,
+        'files'=>['media_archive'=>['tmp_name'=>$fakeUpload,'error'=>UPLOAD_ERR_OK,'size'=>filesize($fakeUpload)]]]);
+    contractCheck(strpos($uploadHtml,'Choose one uploaded media ZIP file.')!==false,
+        'ZIP upload rejects arbitrary server paths that are not HTTP-uploaded files');
+    $stagedApproval=$post('approve_media_import',$csrf,$recordings,$targetRecordings);
+    $stagedApproval['approved_media_plan']=str_repeat('a',64);
+    $stagedApproval['confirm_media_install']='yes';
+    $approvalWithoutStage=$makeRequest('POST',$stagedApproval,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($approvalWithoutStage,'No active sealed media plan is awaiting approval.')!==false,
+        'media execution approval is rejected without a session-bound staged plan');
+    $registrationApproval=$post('approve_recording_registration',$csrf,$recordings,$targetRecordings);
+    $registrationApproval['approved_registration_plan']=str_repeat('b',64);
+    $registrationApproval['confirm_recording_registration']='yes';
+    $registrationWithoutStage=$makeRequest('POST',$registrationApproval,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($registrationWithoutStage,'No active registration plan is awaiting approval.')!==false,
+        'registration approval is rejected without a separately staged registration plan');
+    $workbenchSource=(string)file_get_contents(dirname(__DIR__).'/views/workbench.php');
+    contractCheck(strpos($workbenchSource,'name="media_archive"')!==false
+        && strpos($workbenchSource,'Validate ZIP and prepare review-only plan')!==false
+        && strpos($workbenchSource,'Uploaded archive validated and retained privately')!==false
+        && strpos($workbenchSource,"case 'approve_media_import'")!==false
+        && strpos($workbenchSource,"case 'approve_recording_registration'")!==false
+        && strpos($workbenchSource,"case 'upload_media_archive'")!==false
+        && strpos($workbenchSource,"case 'download_media_archive'")!==false,
+        'workbench provides staged ZIP review and separately gated execution controls');
+    contractCheck(strpos($workbenchSource,'empty($mediaImportPlan[\'conflicting_files\'])')!==false
+        && strpos($workbenchSource,'empty($mediaImportPlan[\'unverifiable_files\'])')!==false
+        && strpos($workbenchSource,'confirm_media_install')!==false
+        && strpos($workbenchSource,'confirm_recording_registration')!==false,
+        'media and registration approvals require separate explicit confirmation and block unsafe media plans');
+    contractCheck(strpos($workbenchSource,"'already_matching'")!==false
+        && strpos($workbenchSource,"'eligible_for_creation'")!==false
+        && strpos($workbenchSource,"['conflicting_files']")!==false
+        && strpos($workbenchSource,"['unverifiable_files']")!==false
+        && strpos($workbenchSource,'$mediaImportPlan')!==false,
+        'workbench result renderer has explicit branches for matching, missing, conflicting, and unverifiable classifications');
+    $unapprovedPost=$post('export_media_archive',$csrf,$recordings,$targetRecordings);
+    $unapprovedPost['mediaTarget']=$targetEnvelopeJson;
+    $unapprovedPost['media_recordings']=['After Hours'];
+    $unapprovedHtml=$makeRequest('POST',$unapprovedPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($unapprovedHtml,'Explicit audio export authorisation is required.')!==false,
+        'workbench audio export is blocked unless explicit authorisation is selected');
     $compareMediaPost=$post('compare_media',$csrf,$recordings,$targetRecordings);
     $compareMediaPost['mediaReference']=$referenceEnvelopeJson;
     $compareMediaPost['mediaTarget']=$targetEnvelopeJson;
@@ -334,6 +453,11 @@ try {
     $html=$makeRequest('POST',$captureMediaPost,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
     contractCheck(strpos($html,'Invalid request token.')!==false && strpos($html,'Download media envelope')===false,
         'local media capture requires existing authenticated session CSRF validation');
+    $stagedApproval=$post('approve_media_import',$csrf,$recordings,$targetRecordings);
+    $stagedApproval['orchestrator_token']='invalid-token';
+    $stagedApprovalHtml=$makeRequest('POST',$stagedApproval,['capture_json'=>$targetRecordings,'astvarlibdir'=>$mediaTargetRoot]);
+    contractCheck(strpos($stagedApprovalHtml,'Invalid request token.')!==false,
+        'staged media approval remains protected by the existing CSRF token');
 
     $html=$makeRequest('POST',$post('compare',$csrf,$reference,$target));
     contractCheck(strpos($html,'Example Domestic')!==false && strpos($html,'Target Only')!==false
