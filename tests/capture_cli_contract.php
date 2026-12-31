@@ -76,7 +76,7 @@ namespace {
         $configure=new ReflectionMethod($command,'configure'); $configure->setAccessible(true); $configure->invoke($command);
         $execute=new ReflectionMethod($command,'execute'); $execute->setAccessible(true);
         $output=new ContractOutput();
-        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],array_merge(['profile'=>$profile,'mapping'=>null,'extension'=>$extension,'language'=>null,'format'=>null,'recording'=>[],'authorize-audio-export'=>false],$extraOptions)),$output);
+        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],array_merge(['profile'=>$profile,'mapping'=>null,'extension'=>$extension,'language'=>null,'format'=>null,'recording'=>[],'authorize-audio-export'=>false,'approve'=>null],$extraOptions)),$output);
         return [$status,$output->content,$command];
     }
     function signCapture(array $capture):array
@@ -261,6 +261,35 @@ namespace {
             'plan-media-import CLI emits a sealed create-only review plan with execution disabled');
         assertContract(strpos($command->arguments['action'],'plan-media-import')!==false,
             'CLI advertises plan-media-import action');
+        $applyDestination=$soundsRoot.'/sounds/en/custom/after-02.wav';
+        unlink($applyDestination);
+        [$status,$output]=invokeCommand('plan-media-import','all',$archivePath);
+        $applyPlan=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        $applyPlanPath=$temporary.'/apply-plan.json';
+        file_put_contents($applyPlanPath,json_encode($applyPlan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        $freshApplyCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
+        $freshApplyCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()+5);
+        $freshApplyCapturePath=$temporary.'/fresh-apply-capture.json';
+        file_put_contents($freshApplyCapturePath,json_encode($freshApplyCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshApplyCapturePath);
+        [$status,$output]=invokeCommand('apply-media-import','all',$archivePath,$applyPlanPath);
+        assertContract($status===1 && strpos($output,'Explicit --approve=<plan-hash> is required.')!==false
+            && !file_exists($applyDestination),'apply-media-import refuses execution without explicit plan approval');
+        [$status,$output,$command]=invokeCommand('apply-media-import','all',$archivePath,$applyPlanPath,null,
+            ['approve'=>str_repeat('0',64)]);
+        assertContract($status===1 && strpos($output,'matching hash approval')!==false && !file_exists($applyDestination),
+            'apply-media-import rejects a non-matching approval hash before writing');
+        [$status,$output,$command]=invokeCommand('apply-media-import','all',$archivePath,$applyPlanPath,null,
+            ['approve'=>$applyPlan['plan_sha256']]);
+        $applyResult=json_decode(trim($output),true,24,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $applyResult['status']==='completed'
+            && $applyResult['created']===['audio/en/custom/after-02.wav']
+            && $applyResult['database_modified']===false && $applyResult['freepbx_reloaded']===false
+            && hash_equals(hash('sha256','synthetic after-02'),hash_file('sha256',$applyDestination)),
+            'apply-media-import uses fresh capture, creates only the approved missing file and returns structured verification');
+        assertContract(array_key_exists('approve',$command->options)
+            && strpos($command->arguments['action'],'apply-media-import')!==false,
+            'apply-media-import help advertises the explicit plan-hash approval option');
         $malformedArchivePath=$temporary.'/malformed.zip';
         file_put_contents($malformedArchivePath,'not a zip archive');
         [$status,$output]=invokeCommand('inspect-media-archive','all',$malformedArchivePath);

@@ -87,6 +87,33 @@ try {
     executorCheck($retry['status']==='completed' && $retry['created']===[] && count($retry['already_matching'])===4,
         'repeated execution is idempotent and reports already matching files');
 
+    $missingDirsBase=$temporary.'/missing-custom-dirs'; mkdir($missingDirsBase,0700);
+    [$archive,$target,$targetCapture,$plan,$payloads]=buildExecutorFixture($missingDirsBase);
+    foreach (['after-01','after-02'] as $name) { unlink($target.'/en/custom/'.$name.'.wav'); }
+    foreach (['welcome-main','welcome-alt'] as $name) {
+        $path=$target.'/en_US/custom/'.$name.'.wav';
+        if (is_file($path) || is_link($path)) { unlink($path); }
+    }
+    rmdir($target.'/en/custom'); rmdir($target.'/en_US/custom');
+    chmod($target.'/en',0750); chmod($target.'/en_US',0755);
+    $languageModes=[fileperms($target.'/en')&0777,fileperms($target.'/en_US')&0777];
+    $languageOwners=[lstat($target.'/en'),lstat($target.'/en_US')];
+    $plan=(new RecordingMediaImportPlanner())->plan($archive,$target,$targetCapture);
+    $directoryResult=(new RecordingMediaImportExecutor())->execute($archive,$target,$targetCapture,$plan,$plan['plan_sha256']);
+    executorCheck($directoryResult['status']==='completed'
+        && file_get_contents($target.'/en/custom/after-02.wav')===$payloads['after-02']
+        && file_get_contents($target.'/en_US/custom/welcome-main.wav')===$payloads['welcome-main']
+        && (fileperms($target.'/en/custom')&0777)===$languageModes[0]
+        && (fileperms($target.'/en_US/custom')&0777)===$languageModes[1]
+        && lstat($target.'/en/custom')['uid']===$languageOwners[0]['uid']
+        && lstat($target.'/en/custom')['gid']===$languageOwners[0]['gid']
+        && lstat($target.'/en_US/custom')['uid']===$languageOwners[1]['uid']
+        && lstat($target.'/en_US/custom')['gid']===$languageOwners[1]['gid']
+        && (fileperms($target.'/en/custom/after-02.wav')&0777)===0600
+        && lstat($target.'/en/custom/after-02.wav')['uid']===$languageOwners[0]['uid']
+        && lstat($target.'/en/custom/after-02.wav')['gid']===$languageOwners[0]['gid'],
+        'missing custom directories and audio inherit trusted parent ownership and appropriate permissions');
+
     $wrongApprovalBase=$temporary.'/wrong-approval'; mkdir($wrongApprovalBase,0700);
     [$archive,$target,$targetCapture,$plan]=buildExecutorFixture($wrongApprovalBase);
     $tamperedPlan=$plan;

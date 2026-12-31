@@ -30,9 +30,11 @@ final class RecordingMediaImportExecutor
         }
         $capture=(new ConfigurationCapture(new CommandCompiler()))->parse($currentTargetCapture);
         $precondition=$plan['target_precondition']??[];
+        $plannedCaptureTime=is_string($precondition['captured_at']??null)?strtotime($precondition['captured_at']):false;
+        $currentCaptureTime=strtotime($capture['captured_at']);
         if ($capture['profile']!=='recordings' || ($plan['target_identity']??null)!==$capture['source']
             || ($precondition['source']??null)!==$capture['source'] || ($precondition['profile']??null)!=='recordings'
-            || ($precondition['captured_at']??null)!==$capture['captured_at']
+            || $plannedCaptureTime===false || $currentCaptureTime===false || $currentCaptureTime<$plannedCaptureTime
             || ($precondition['recordings_sha256']??null)!==$capture['hashes']['recordings']
             || ($precondition['hashes']??null)!==$capture['hashes']) {
             throw new \InvalidArgumentException('Target identity or recordings configuration changed since plan creation.');
@@ -197,11 +199,12 @@ final class RecordingMediaImportExecutor
     private function assertParents(string $root,array $directories): void
     {
         $current=$root;
-        foreach ($directories as $part) {
+        foreach ($directories as $index=>$part) {
             if ($part==='' || $part==='.' || $part==='..' || !preg_match('/^[A-Za-z0-9_-]+$/D',$part)) {
                 throw new \InvalidArgumentException('Unsafe destination path component.');
             }
             $current.=DIRECTORY_SEPARATOR.$part; $stat=@lstat($current);
+            if (!is_array($stat) && $index===0) { throw new \InvalidArgumentException('Destination language directory must already exist.'); }
             if (is_array($stat) && (($stat['mode']&0170000)!==0040000)) {
                 throw new \InvalidArgumentException('Destination contains a symlink or non-directory component.');
             }
@@ -220,24 +223,51 @@ final class RecordingMediaImportExecutor
     private function createExclusive(string $root,string $destination,string $payload): string
     {
         $parts=explode('/',$destination); $filename=array_pop($parts); $directory=$root;
+        $language=array_shift($parts);
+        if (!is_string($language) || !preg_match('/^[A-Za-z]{2,3}(?:_[A-Za-z0-9]{2,8})?$/D',$language)) {
+            throw new \RuntimeException('Destination language is unsafe.');
+        }
+        $directory.=DIRECTORY_SEPARATOR.$language;
+        $languageStat=@lstat($directory);
+        if (!is_array($languageStat) || ($languageStat['mode']&0170000)!==0040000 || ($languageStat['mode']&0022)!==0
+            || realpath($directory)===false || strpos(realpath($directory),$root.DIRECTORY_SEPARATOR)!==0) {
+            throw new \RuntimeException('Destination language directory must exist and be safe.');
+        }
+        $directoryMode=$languageStat['mode']&0777;
         foreach ($parts as $part) {
             $directory.=DIRECTORY_SEPARATOR.$part; $stat=@lstat($directory);
             if (!is_array($stat)) {
-                if (!@mkdir($directory,0750)) {
+                $oldUmask=umask(0077);
+                try { $created=@mkdir($directory,$directoryMode); }
+                finally { umask($oldUmask); }
+                if (!$created) {
                     $stat=@lstat($directory);
                     if (!is_array($stat)) { throw new \RuntimeException('Unable to create destination directory.'); }
                 }
                 $stat=@lstat($directory);
+                if ($created) {
+                    $resolvedCreated=realpath($directory);
+                    if (!is_array($stat) || ($stat['mode']&0170000)!==0040000
+                        || $resolvedCreated===false || strpos($resolvedCreated,$root.DIRECTORY_SEPARATOR.$language.DIRECTORY_SEPARATOR)!==0
+                            || !$this->setCreatedMetadata($directory,$stat,$this->parentStat(dirname($directory)),$directoryMode)) {
+                        throw new \RuntimeException('Unable to secure newly created custom directory.');
+                    }
+                    $stat=@lstat($directory);
+                }
             }
             if (!is_array($stat) || ($stat['mode']&0170000)!==0040000 || ($stat['mode']&0022)!==0) {
                 throw new \RuntimeException('Destination directory changed or is unsafe.');
             }
             $resolved=realpath($directory);
-            if ($resolved===false || strpos($resolved,$root.DIRECTORY_SEPARATOR)!==0) {
+            if ($resolved===false || strpos($resolved,$root.DIRECTORY_SEPARATOR)!==0 || strpos($resolved,$root.DIRECTORY_SEPARATOR.$language.DIRECTORY_SEPARATOR)!==0) {
                 throw new \RuntimeException('Destination escaped trusted sounds directory.');
             }
         }
         $path=$directory.DIRECTORY_SEPARATOR.$filename;
+        $parentStat=@lstat($directory);
+        if (!is_array($parentStat) || ($parentStat['mode']&0170000)!==0040000) {
+            throw new \RuntimeException('Destination parent changed before file creation.');
+        }
         $oldUmask=umask(0077);
         try { $stream=@fopen($path,'x+b'); }
         finally { umask($oldUmask); }
@@ -249,6 +279,9 @@ final class RecordingMediaImportExecutor
                 || $pathIdentity['ino']!==$identity['ino'] || ($pathIdentity['mode']&0170000)!==0100000
                 || ($pathIdentity['mode']&0077)!==0) {
                 throw new \RuntimeException('New destination file identity or permissions are unsafe.');
+            }
+            if (!$this->setCreatedMetadata($path,$identity,$parentStat,0600)) {
+                throw new \RuntimeException('Unable to apply trusted parent ownership and private file permissions.');
             }
             $offset=0; $length=strlen($payload);
             while ($offset<$length) {
@@ -271,5 +304,32 @@ final class RecordingMediaImportExecutor
             }
         }
         return 'created';
+    }
+
+    private function parentStat(string $path): array
+    {
+        $stat=@lstat($path);
+        if (!is_array($stat) || ($stat['mode']&0170000)!==0040000) {
+            throw new \RuntimeException('Trusted destination parent changed.');
+        }
+        return $stat;
+    }
+
+    /** Apply metadata only after proving the path still names this newly created inode. */
+    private function setCreatedMetadata(string $path,array $identity,array $parent,int $mode): bool
+    {
+        $current=@lstat($path);
+        if (!is_array($current) || $current['dev']!==$identity['dev'] || $current['ino']!==$identity['ino']) { return false; }
+        if ($current['uid']!==$parent['uid'] && !@chown($path,$parent['uid'])) { return false; }
+        $current=@lstat($path);
+        if (!is_array($current) || $current['dev']!==$identity['dev'] || $current['ino']!==$identity['ino']) { return false; }
+        if ($current['gid']!==$parent['gid'] && !@chgrp($path,$parent['gid'])) { return false; }
+        $current=@lstat($path);
+        if (!is_array($current) || $current['dev']!==$identity['dev'] || $current['ino']!==$identity['ino']) { return false; }
+        if (!@chmod($path,$mode)) { return false; }
+        $current=@lstat($path);
+        return is_array($current) && $current['dev']===$identity['dev'] && $current['ino']===$identity['ino']
+            && $current['uid']===$parent['uid'] && $current['gid']===$parent['gid']
+            && ($current['mode']&0777)===$mode;
     }
 }

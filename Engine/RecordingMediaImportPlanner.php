@@ -92,16 +92,20 @@ final class RecordingMediaImportPlanner
     {
         $parts=array_merge([$language],explode('/',$referenceDirectory));
         $current=$root;
-        foreach ($parts as $part) {
+        foreach ($parts as $index=>$part) {
             if ($part==='' || $part==='.' || $part==='..' || !preg_match('/^[A-Za-z0-9_-]+$/D',$part)) {
                 throw new \InvalidArgumentException('Unsafe archive destination dependency.');
             }
             $current.=DIRECTORY_SEPARATOR.$part;
             $stat=@lstat($current);
-            if (!is_array($stat)) { continue; }
+            if (!is_array($stat)) {
+                if ($index===0) { throw new \InvalidArgumentException('Archive language directory must already exist.'); }
+                continue;
+            }
             if (($stat['mode']&0170000)===0120000 || ($stat['mode']&0170000)!==0040000) {
                 throw new \InvalidArgumentException('Archive destination has an unsafe path component.');
             }
+            if (($stat['mode']&0022)!==0) { throw new \InvalidArgumentException('Archive destination directory is group/world writable.'); }
         }
     }
 }

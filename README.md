@@ -1,4 +1,4 @@
-# Orchestrator 0.1.26
+# Orchestrator 0.1.27
 
 Orchestrator is an **experimental FreePBX module developed by FreePBX UK** for engineer-led PBX configuration orchestration. Inspect a PBX, reconcile it against a peer or a desired configuration, prepare guarded actions and verify the outcome.
 
@@ -52,7 +52,7 @@ The dedicated `recordings` profile captures only Framework version, pending Appl
 
 `fwconsole orchestrator plan-media-import <archive.zip>` first validates the archive, then checks every archived audio path against the trusted local sounds tree resolved from FreePBX configuration, including paths without a corresponding local recordings definition. It emits a sealed, create-only review plan bound to the archive SHA-256, target recordings capture identity/hash and each verified destination-file state. Files are classified as `already_matching`, `eligible_for_creation`, `conflicting` or `unverifiable`. Existing different files are never proposed for overwrite; symlinks, unsafe/ambiguous dependencies and invalid archives are rejected. The plan has no executable commands and `execution_enabled` is always `false`; no audio is written or installed.
 
-`RecordingMediaImportExecutor` is a library-level executor for a separately reviewed plan; it is deliberately not exposed by `fwconsole`. It requires an explicit approval value exactly matching the sealed plan hash, revalidates the archive, target capture and every destination state before writing, then uses exclusive create-only files. Payload checksums are checked before publication and files are hashed again after creation. Existing conflicts are never changed. Results distinguish complete, partial and failed runs; interrupted partial files created by the current attempt are removed only after verifying ownership, and retries treat matching files as complete. It does not update recording definitions or reload FreePBX. Synthetic filesystem contracts cover these behaviors; live PBX execution is not enabled or verified.
+`fwconsole orchestrator apply-media-import <archive.zip> <plan.json> --approve=<plan-hash>` exposes that guarded executor as an explicit CLI-only action. It resolves the trusted sounds directory from `ASTVARLIBDIR`, captures fresh local recordings evidence, validates approval and every planned destination again, and creates only missing files with exclusive creation. Missing custom subdirectories may be created only beneath verified existing language directories; new paths receive parent ownership and safe permissions, while metadata of all existing paths is left untouched. Each imported file is checksum-verified after creation. Conflicts are never overwritten. Structured results report created/already-matching/failed files and explicitly confirm that recording database entries were not registered and FreePBX was not reloaded. No global `fwconsole chown` is run. Synthetic contracts use temporary files and fake collectors; no live PBX execution was performed.
 
 1. Select a profile: identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all supported sections. Native CLI capture runs the bundled registry-backed read-only collector and returns validated JSON. The alternate generated wrapper verifies its exact payload checksum, lints it and removes its temporary file on exit.
 2. Load reference and target captures by paste, file picker or drag-and-drop. Validate before exporting. Captures contain routing and extension data; keep them private. Files are loaded into browser fields, and the server processes contents only when submitted.
@@ -73,7 +73,7 @@ fwconsole orchestrator capture-media --profile=recordings > capture-media.json
 fwconsole orchestrator export-media capture-media.json selected-recordings.zip --recording="After Hours" --authorize-audio-export
 fwconsole orchestrator inspect-media-archive selected-recordings.zip
 fwconsole orchestrator plan-media-import selected-recordings.zip
-fwconsole orchestrator plan-media-import selected-recordings.zip
+fwconsole orchestrator apply-media-import selected-recordings.zip reviewed-plan.json --approve=<plan-sha256>
 fwconsole orchestrator collect --profile=extensions
 fwconsole orchestrator manifest --profile=routing
 fwconsole orchestrator import captured.json > normalised.json
@@ -86,7 +86,7 @@ fwconsole orchestrator verify reference.json target-after.json
 fwconsole orchestrator verify-outcome plan.json target-after.json
 ```
 
-The capture operation runs only the bundled, registry-backed read-only collector locally and returns validated canonical configuration JSON; it accepts a registered profile, not script or executable input. Execution is bounded by process, command, output and diagnostic limits. The collect operation **prints** the portable command, never executes it. Manifest includes exact script bytes and checksum. Plan output contains typed non-executable candidates and a guarded read-only pre-flight script. A real-world plan must be reviewed, not piped into a shell. A return code of 0 indicates the selected operation completed; 1 indicates invalid input or failure; 2 indicates differences, blocked or review-only status.
+The capture operation runs only the bundled, registry-backed read-only collector locally and returns validated canonical configuration JSON; it accepts a registered profile, not script or executable input. Execution is bounded by process, command, output and diagnostic limits. The collect operation **prints** the portable command, never executes it. Manifest includes exact script bytes and checksum. Configuration plan output contains typed non-executable candidates and a guarded read-only pre-flight script. Review every media import plan and supply its exact `plan_sha256` through `--approve`; import is create-only and has no database registration or reload step. A return code of 0 indicates the selected operation completed; 1 indicates invalid input or failure; 2 indicates differences, blocked or review-only status.
 
 ### Explicit mapping example
 
