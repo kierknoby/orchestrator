@@ -37,10 +37,20 @@ namespace {
         public function __construct(string $directory) { $this->directory=$directory; }
         public function get(string $key) { return $key==='ASTVARLIBDIR'?$this->directory:null; }
     }
+    final class ContractRecordingsApi
+    {
+        public $calls=[];
+        public function addRecording($name,$description,$files,$fcode=0,$fcode_pass='',$fcode_lang='')
+        {
+            $this->calls[]=[$name,$description,$files,$fcode,$fcode_pass,$fcode_lang];
+            return 500+count($this->calls);
+        }
+    }
     final class ContractFreePbx
     {
         public $Config;
-        public function __construct(string $directory) { $this->Config=new ContractFreePbxConfig($directory); }
+        public $Recordings;
+        public function __construct(string $directory) { $this->Config=new ContractFreePbxConfig($directory); $this->Recordings=new ContractRecordingsApi(); }
     }
 }
 namespace {
@@ -261,14 +271,62 @@ namespace {
             'plan-media-import CLI emits a sealed create-only review plan with execution disabled');
         assertContract(strpos($command->arguments['action'],'plan-media-import')!==false,
             'CLI advertises plan-media-import action');
+        $registrationArchivePath=$archiveDirectory.'/registration-media.zip';
+        [$status,$output]=invokeCommand('export-media','all',$envelopePath,$registrationArchivePath,null,
+            ['recording'=>['After Hours','Welcome'],'authorize-audio-export'=>true]);
+        $registrationTargetCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
+        $registrationTargetCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()-5);
+        $registrationTargetCapture['sections']['recordings']=[];
+        $registrationTargetCapture['hashes']['recordings']=hash('sha256',
+            \FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode([]));
+        $registrationTargetPath=$temporary.'/registration-target.json';
+        file_put_contents($registrationTargetPath,json_encode($registrationTargetCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$registrationTargetPath);
+        $registrationPlanPath=$temporary.'/registration-plan.json';
+        [$status,$output,$command]=invokeCommand('plan-recording-registration','all',$registrationArchivePath);
+        $registrationPlan=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        file_put_contents($registrationPlanPath,json_encode($registrationPlan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        assertContract($status===0 && $registrationPlan['kind']==='create_only_system_recordings_registration'
+            && \FreePBX\modules\Orchestrator\Engine\PlanManifest::verify($registrationPlan)
+            && $registrationPlan['files'][0]['classification']==='eligible_for_creation'
+            && $registrationPlan['files'][1]['classification']==='blocked_feature_code',
+            'registration planner seals selected recording identities and blocks enabled feature codes');
+        assertContract(strpos($command->arguments['action'],'plan-recording-registration')!==false,
+            'CLI advertises native recording registration planning');
+        $freshRegistrationCapture=$registrationTargetCapture;
+        $freshRegistrationCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z');
+        $freshRegistrationCapture['sections']['recordings']=[];
+        $freshRegistrationCapture['hashes']['recordings']=hash('sha256',
+            \FreePBX\modules\Orchestrator\Engine\ConfigurationCapture::encode([]));
+        $freshRegistrationCapturePath=$temporary.'/fresh-registration-capture.json';
+        file_put_contents($freshRegistrationCapturePath,json_encode($freshRegistrationCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshRegistrationCapturePath);
+        [$status,$output]=invokeCommand('apply-recording-registration','all',$registrationArchivePath,$registrationPlanPath);
+        assertContract($status===1 && strpos($output,'explicit --approve')!==false,
+            'registration execution requires explicit plan approval');
+        [$status,$output,$command]=invokeCommand('apply-recording-registration','all',$registrationArchivePath,$registrationPlanPath,null,
+            ['approve'=>str_repeat('0',64)]);
+        assertContract($status===1 && strpos($output,'matching explicit approval')!==false
+            && $GLOBALS['freepbx']->Recordings->calls===[],
+            'registration executor rejects mismatched approval before native API invocation');
+        [$status,$output,$command]=invokeCommand('apply-recording-registration','all',$registrationArchivePath,$registrationPlanPath,null,
+            ['approve'=>$registrationPlan['plan_sha256']]);
+        $registrationResult=json_decode(trim($output),true,24,JSON_THROW_ON_ERROR);
+        assertContract($status===1 && $registrationResult['status']==='partial_failure'
+            && $registrationResult['recording_ids']['After Hours']===501
+            && $registrationResult['blocked'][0]['displayname']==='Welcome'
+            && $registrationResult['apply_config_pending']===true && $registrationResult['reload_triggered']===false
+            && $GLOBALS['freepbx']->Recordings->calls===[['After Hours','After-hours greeting','custom/after-01&custom/after-02',0,'','en']],
+            'registration uses native addRecording with reference string, fcode disabled, empty password, and returns allocated IDs without reload');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshRegistrationCapturePath);
         $applyDestination=$soundsRoot.'/sounds/en/custom/after-02.wav';
         unlink($applyDestination);
         [$status,$output]=invokeCommand('plan-media-import','all',$archivePath);
         $applyPlan=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
         $applyPlanPath=$temporary.'/apply-plan.json';
         file_put_contents($applyPlanPath,json_encode($applyPlan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
-        $freshApplyCapture=json_decode((string)file_get_contents(__DIR__.'/fixtures/recordings.json'),true,20,JSON_THROW_ON_ERROR);
-        $freshApplyCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z',time()+5);
+        $freshApplyCapture=$registrationTargetCapture;
+        $freshApplyCapture['captured_at']=gmdate('Y-m-d\\TH:i:s\\Z');
         $freshApplyCapturePath=$temporary.'/fresh-apply-capture.json';
         file_put_contents($freshApplyCapturePath,json_encode($freshApplyCapture,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES));
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$freshApplyCapturePath);
@@ -290,6 +348,7 @@ namespace {
         assertContract(array_key_exists('approve',$command->options)
             && strpos($command->arguments['action'],'apply-media-import')!==false,
             'apply-media-import help advertises the explicit plan-hash approval option');
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/recordings.json');
         $malformedArchivePath=$temporary.'/malformed.zip';
         file_put_contents($malformedArchivePath,'not a zip archive');
         [$status,$output]=invokeCommand('inspect-media-archive','all',$malformedArchivePath);

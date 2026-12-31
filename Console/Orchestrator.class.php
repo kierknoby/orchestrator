@@ -13,13 +13,15 @@ require_once dirname(__DIR__).'/Engine/RecordingMediaArchive.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaArchiveInspector.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaImportPlanner.php';
 require_once dirname(__DIR__).'/Engine/RecordingMediaImportExecutor.php';
+require_once dirname(__DIR__).'/Engine/RecordingRegistrationPlanner.php';
+require_once dirname(__DIR__).'/Engine/RecordingRegistrationExecutor.php';
 
 class Orchestrator extends Command
 {
     protected function configure(): void
     {
         $this->setName('orchestrator')->setDescription('Engineer-led PBX configuration inspection and reconciliation')
-            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | inspect-media-archive | plan-media-import | apply-media-import | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
+            ->addArgument('action',InputArgument::REQUIRED,'capture | capture-media | export-media | inspect-media-archive | plan-media-import | apply-media-import | plan-recording-registration | apply-recording-registration | collect | manifest | import | export | validate | compare | reconcile | verify | verify-preflight | verify-outcome | preflight-create')
             ->addArgument('reference',InputArgument::OPTIONAL,'Configuration/media envelope, archive, plan file for preflight-create, or - for stdin')
             ->addArgument('target',InputArgument::OPTIONAL,'Target configuration capture or exclusive output ZIP path')
             ->addOption('profile',null,InputOption::VALUE_REQUIRED,'identity, extensions, routing, ringgroups, ivr, queues, announcements, timeconditions, recordings or all','all')
@@ -52,8 +54,8 @@ class Orchestrator extends Command
             if ($input->getOption('authorize-audio-export') && $action!=='export-media') {
                 throw new \InvalidArgumentException('--authorize-audio-export is supported only with export-media.');
             }
-            if ($input->getOption('approve')!==null && $action!=='apply-media-import') {
-                throw new \InvalidArgumentException('--approve is supported only with apply-media-import.');
+            if ($input->getOption('approve')!==null && !in_array($action,['apply-media-import','apply-recording-registration'],true)) {
+                throw new \InvalidArgumentException('--approve is supported only with an apply action.');
             }
             if ($action==='apply-media-import') {
                 if ($profile!=='all' || $input->getOption('language')!==null
@@ -84,6 +86,43 @@ class Orchestrator extends Command
                     ->execute($archivePath,$soundsDirectory,$freshTarget,$plan,$approval);
                 $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
                 return ($result['status']??null)==='completed'?0:1;
+            }
+            if ($action==='plan-recording-registration' || $action==='apply-recording-registration') {
+                $applying=$action==='apply-recording-registration';
+                if ($profile!=='all' || $input->getOption('language')!==null || $input->getOption('format')!==null
+                    || $input->getOption('recording') || $input->getOption('authorize-audio-export')
+                    || $extensionOption!==null || $input->getOption('mapping')!==null
+                    || (!$applying && $input->getOption('approve')!==null)) {
+                    throw new \InvalidArgumentException('Recording registration accepts only archive, optional plan, and approval for apply.');
+                }
+                $archivePath=$input->getArgument('reference');
+                if (!is_string($archivePath) || $archivePath==='') { throw new \InvalidArgumentException('A local media archive path is required.'); }
+                $freepbx=$GLOBALS['freepbx']??null;
+                $config=is_object($freepbx) && isset($freepbx->Config)?$freepbx->Config:null;
+                if (!is_object($config) || !method_exists($config,'get')) { throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.'); }
+                $astVarLibDir=$config->get('ASTVARLIBDIR');
+                if (!is_string($astVarLibDir) || $astVarLibDir==='' || strpos($astVarLibDir,"\0")!==false) {
+                    throw new \RuntimeException('FreePBX sounds directory configuration is unavailable.');
+                }
+                $soundsDirectory=rtrim($astVarLibDir,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.'sounds';
+                $freshTarget=$engine->capture('recordings');
+                $registrationPlanner=new \FreePBX\modules\Orchestrator\Engine\RecordingRegistrationPlanner();
+                if (!$applying) {
+                    if ($input->getArgument('target')!==null) { throw new \InvalidArgumentException('plan-recording-registration accepts only the archive path.'); }
+                    $result=$registrationPlanner->plan($archivePath,$soundsDirectory,$freshTarget);
+                } else {
+                    $planPath=$input->getArgument('target'); $approval=$input->getOption('approve');
+                    if (!is_string($planPath) || $planPath==='' || !is_string($approval) || !preg_match('/^[a-f0-9]{64}$/D',$approval)) {
+                        throw new \InvalidArgumentException('A plan JSON path and explicit --approve=<plan-hash> are required.');
+                    }
+                    $plan=json_decode($this->readPlanFile($planPath),true,32,JSON_THROW_ON_ERROR);
+                    if (!is_array($plan)) { throw new \InvalidArgumentException('Registration plan must be a JSON object.'); }
+                    $recordingsApi=is_object($freepbx) && isset($freepbx->Recordings)?$freepbx->Recordings:null;
+                    $result=(new \FreePBX\modules\Orchestrator\Engine\RecordingRegistrationExecutor())
+                        ->execute($archivePath,$soundsDirectory,$freshTarget,$plan,$approval,$recordingsApi);
+                }
+                $output->writeln(json_encode($result,JSON_THROW_ON_ERROR|JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES),OutputInterface::OUTPUT_RAW);
+                return !$applying || ($result['status']??null)==='completed'?0:1;
             }
             if ($action==='inspect-media-archive') {
                 if ($input->getArgument('target')!==null || $profile!=='all' || $input->getOption('language')!==null
@@ -216,7 +255,7 @@ class Orchestrator extends Command
             return in_array($result['status']??'',['review_required','incomplete_scope','blocked_review_required','review_only','preflight_changed','configuration_matches_pending_apply'],true)?2:0;
         } catch (\Throwable $e) {
             $message=$e->getMessage();
-            if (in_array($action,['capture-media','export-media','apply-media-import'],true)
+            if (in_array($action,['capture-media','export-media','apply-media-import','plan-recording-registration','apply-recording-registration'],true)
                 && (strpos($message,'/')!==false || strpos($message,'\\')!==false)) {
                 $message='Media capture failed validation or local verification.';
             }
