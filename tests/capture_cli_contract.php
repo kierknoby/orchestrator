@@ -8,11 +8,12 @@ namespace Symfony\Component\Console\Command {
         public $description='';
         public $arguments=[];
         public $options=[];
+        public $optionDescriptions=[];
         protected function configure():void {}
         public function setName(string $name):self { $this->name=$name; return $this; }
         public function setDescription(string $description):self { $this->description=$description; return $this; }
         public function addArgument(string $name,$mode,string $description):self { $this->arguments[$name]=$description; return $this; }
-        public function addOption(string $name,$shortcut,$mode,string $description,$default=null):self { $this->options[$name]=$default; return $this; }
+        public function addOption(string $name,?string $shortcut=null,?int $mode=null,string $description='',$default=null):self { $this->options[$name]=$default; $this->optionDescriptions[$name]=$description; return $this; }
     }
 }
 namespace Symfony\Component\Console\Input {
@@ -26,6 +27,19 @@ namespace Symfony\Component\Console\Output {
         const OUTPUT_RAW=1;
         public function write($messages,bool $newline=false,$options=0):void;
         public function writeln($messages,$options=0):void;
+    }
+}
+namespace {
+    final class ContractFreePbxConfig
+    {
+        private $directory;
+        public function __construct(string $directory) { $this->directory=$directory; }
+        public function get(string $key) { return $key==='ASTVARLIBDIR'?$this->directory:null; }
+    }
+    final class ContractFreePbx
+    {
+        public $Config;
+        public function __construct(string $directory) { $this->Config=new ContractFreePbxConfig($directory); }
     }
 }
 namespace {
@@ -55,13 +69,13 @@ namespace {
         if (!$condition) { throw new RuntimeException('FAIL: '.$message); }
         echo "PASS: $message\n";
     }
-    function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null,?string $extension=null):array
+    function invokeCommand(string $action,string $profile='all',?string $reference=null,?string $target=null,?string $extension=null,array $extraOptions=[]):array
     {
         $command=new Orchestrator();
         $configure=new ReflectionMethod($command,'configure'); $configure->setAccessible(true); $configure->invoke($command);
         $execute=new ReflectionMethod($command,'execute'); $execute->setAccessible(true);
         $output=new ContractOutput();
-        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],['profile'=>$profile,'mapping'=>null,'extension'=>$extension]),$output);
+        $status=$execute->invoke($command,new ContractInput(['action'=>$action,'reference'=>$reference,'target'=>$target],array_merge(['profile'=>$profile,'mapping'=>null,'extension'=>$extension,'language'=>null,'format'=>null],$extraOptions)),$output);
         return [$status,$output->content,$command];
     }
     function signCapture(array $capture):array
@@ -168,6 +182,44 @@ namespace {
             && strpos($recordingCommand,'fcode_pass')===false
             && strpos($recordingCommand,'fileStatus')===false,
             'recordings CLI query excludes placeholder, local ID, password and file operations');
+
+        $soundsRoot=$temporary.'/varlib';
+        foreach (['en/custom','en_US/custom'] as $directory) { mkdir($soundsRoot.'/sounds/'.$directory,0700,true); }
+        foreach (['after-01','after-02','welcome-main','welcome-alt'] as $name) {
+            file_put_contents($soundsRoot.'/sounds/en/custom/'.$name.'.wav','synthetic '.$name);
+        }
+        foreach (['welcome-main','welcome-alt'] as $name) {
+            file_put_contents($soundsRoot.'/sounds/en_US/custom/'.$name.'.wav','synthetic en_US '.$name);
+        }
+        $GLOBALS['freepbx']=new \ContractFreePbx($soundsRoot);
+        putenv('ORCHESTRATOR_FAKE_CAPTURE='.__DIR__.'/fixtures/recordings.json');
+        [$status,$output,$command]=invokeCommand('capture-media','recordings',null,null,null,
+            ['language'=>'en,en_US','format'=>'wav']);
+        $mediaEnvelope=json_decode(trim($output),true,32,JSON_THROW_ON_ERROR);
+        assertContract($status===0 && $mediaEnvelope['schema']===1
+            && $mediaEnvelope['configuration_capture']['profile']==='recordings'
+            && $mediaEnvelope['media_manifest']['version']===1,
+            'capture-media returns configuration capture and bound media manifest together');
+        assertContract(array_key_exists('language',$command->options) && array_key_exists('format',$command->options)
+            && strpos($command->arguments['action'],'capture-media')!==false,
+            'capture-media help advertises bounded language and format selections');
+        assertContract(strpos($command->optionDescriptions['language'],'Comma-separated language allowlist')!==false
+            && strpos($command->optionDescriptions['format'],'Comma-separated format allowlist')!==false,
+            'capture-media help describes language and format options actionably');
+        $manifestJson=json_encode($mediaEnvelope['media_manifest'],JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
+        assertContract(strpos($manifestJson,$soundsRoot)===false && strpos($manifestJson,'synthetic after-01')===false,
+            'capture-media output excludes absolute roots and audio payload');
+
+        [$status,$output]=invokeCommand('capture-media','all',null,null,null,
+            ['language'=>'en,en_US','format'=>'wav']);
+        assertContract($status===0 && json_decode(trim($output),true,32,JSON_THROW_ON_ERROR)['configuration_capture']['profile']==='recordings',
+            'capture-media always captures the recordings profile');
+        [$status,$output]=invokeCommand('capture-media','recordings',null,null,null,
+            ['language'=>'en,../escape','format'=>'wav']);
+        assertContract($status===1 && strpos($output,'Invalid bounded language allowlist.')!==false
+            && strpos($output,'../escape')===false,
+            'capture-media rejects unsafe selection with sanitized error');
+
         putenv('ORCHESTRATOR_FAKE_CAPTURE='.$capturePath);
 
         [$status,$output]=invokeCommand('collect','all');
@@ -276,12 +328,18 @@ namespace {
         $tampered=$payload."\necho 'untrusted';\n";
         assertContract(hash_equals($manifest['payload_sha256'],hash('sha256',$payload."\n"))
             && !hash_equals($manifest['payload_sha256'],hash('sha256',$tampered)),'modified payload cannot match compiled checksum');
-        echo "21 CLI contract checks passed; fake PHP prevented collector/database execution.\n";
+        echo "CLI contract checks passed; fake PHP prevented collector/database execution.\n";
     } finally {
         putenv('PATH='.$originalPath);
         putenv('ORCHESTRATOR_FAKE_CAPTURE');
         putenv('ORCHESTRATOR_FAKE_MODE');
-        foreach (glob($temporary.'/*')?:[] as $path) { if (is_file($path)) { unlink($path); } }
-        rmdir($temporary);
+        $remove=function($path)use(&$remove) {
+            if (is_link($path) || is_file($path)) { unlink($path); return; }
+            if (!is_dir($path)) { return; }
+            foreach (scandir($path) as $entry) { if ($entry!=='.' && $entry!=='..') { $remove($path.'/'.$entry); } }
+            rmdir($path);
+        };
+        $remove($temporary);
+        unset($GLOBALS['freepbx']);
     }
 }
